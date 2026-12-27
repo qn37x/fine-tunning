@@ -105,6 +105,186 @@ _SYNTHETIC_SEED_SCENES: tuple[dict[str, Any], ...] = (
         "hint_en": "Turn this whiteboard into structured tasks.",
         "hint_es": "Convierte este pizarrón en tareas estructuradas.",
     },
+    {
+        "scene_type": "sticky_note",
+        "title_en": "Car Maintenance",
+        "title_es": "Servicio del Auto",
+        "items_en": ["Schedule oil change", "Check tire pressure", "Renew insurance card"],
+        "items_es": ["Agendar cambio de aceite", "Revisar presión de llantas", "Renovar póliza"],
+        "hint_en": "Put these car reminders on my list for the week.",
+        "hint_es": "Pasa estos recordatorios del auto a mi lista de la semana.",
+    },
+    {
+        "scene_type": "notebook_list",
+        "title_en": "Apartment Move",
+        "title_es": "Mudanza Depa",
+        "items_en": ["Label kitchen boxes", "Transfer internet service", "Photograph empty walls", "Book elevator"],
+        "items_es": ["Etiquetar cajas cocina", "Cambiar servicio de internet", "Fotos de paredes vacías", "Apartar elevador"],
+        "hint_en": "Break down this moving checklist with realistic durations.",
+        "hint_es": "Desglosa esta lista de mudanza con duraciones realistas.",
+    },
+    {
+        "scene_type": "whiteboard_plan",
+        "title_en": "Podcast Launch",
+        "title_es": "Lanzamiento Podcast",
+        "items_en": ["Finalize show notes", "Edit intro audio", "Upload cover art", "Schedule teaser post"],
+        "items_es": ["Cerrar notas del episodio", "Editar audio de intro", "Subir portada", "Programar avance"],
+        "hint_en": "Create an action plan from this podcast board.",
+        "hint_es": "Arma un plan de acción desde este pizarrón del podcast.",
+    },
+    {
+        "scene_type": "calendar_schedule",
+        "title_en": "Clinic Shift",
+        "title_es": "Turno Clínica",
+        "items_en": ["08:30 Triage rounds", "11:00 Lab review", "14:00 Patient follow-ups", "16:30 Chart sign-off"],
+        "items_es": ["08:30 Pase de visita", "11:00 Revisar estudios", "14:00 Seguimiento pacientes", "16:30 Firmar notas"],
+        "hint_en": "Find an open 30-minute slot for supply inventory.",
+        "hint_es": "Encuentra un hueco libre de 30 minutos para inventario de insumos.",
+    },
+    {
+        "scene_type": "errand_receipt",
+        "title_en": "Meal Prep Basket",
+        "title_es": "Prep de Comidas",
+        "items_en": ["Brown rice", "Bell peppers", "Greek yogurt", "Chickpeas", "Olive oil"],
+        "items_es": ["Arroz integral", "Pimientos", "Yogur griego", "Garbanzos", "Aceite de oliva"],
+        "hint_en": "Turn this shopping note into one concise grocery task.",
+        "hint_es": "Convierte esta nota de compras en una sola tarea concreta.",
+    },
+    {
+        "scene_type": "sticky_note",
+        "title_en": "Tax Filing Docs",
+        "title_es": "Documentos Fiscales",
+        "items_en": ["Download bank PDFs", "Gather clinic receipts", "Email accountant"],
+        "items_es": ["Descargar estados PDF", "Reunir recibos médicos", "Enviar correo al contador"],
+        "hint_en": "",
+        "hint_es": "",
+    },
+    {
+        "scene_type": "notebook_list",
+        "title_en": "Midterm Study Plan",
+        "title_es": "Estudio Parciales",
+        "items_en": ["Summarize chapters 4-5", "Solve practice exam", "Review flashcards", "Ask TA about problem 7"],
+        "items_es": ["Resumir capítulos 4 y 5", "Resolver examen prueba", "Repasar tarjetas", "Preguntar duda problema 7"],
+        "hint_en": "Prioritize these study items with low/medium/high tags.",
+        "hint_es": "Prioriza estos temas de estudio usando baja, media y alta.",
+    },
+    {
+        "scene_type": "whiteboard_plan",
+        "title_en": "Bakery Weekend Menu",
+        "title_es": "Menú Fin de Semana",
+        "items_en": ["Restock almond flour", "Test cardamom bun glaze", "Print price cards", "Confirm Saturday pickup"],
+        "items_es": ["Surtir harina de almendra", "Probar glaseado cardamomo", "Imprimir etiquetas", "Confirmar pedidos sábado"],
+        "hint_en": "Organize this kitchen prep board into a 4-task plan.",
+        "hint_es": "Organiza este pizarrón de cocina en un plan de 4 tareas.",
+    },
+    {
+        "scene_type": "calendar_schedule",
+        "title_en": "Family Saturday",
+        "title_es": "Sábado Familiar",
+        "items_en": ["09:00 Soccer game", "12:00 Grandma lunch", "15:30 Free window", "18:00 Birthday dinner"],
+        "items_es": ["09:00 Partido fútbol", "12:00 Comida abuela", "15:30 Espacio libre", "18:00 Cena cumpleaños"],
+        "hint_en": "Slot wrapping the gift into the afternoon gap.",
+        "hint_es": "Acomoda envolver el regalo en el espacio libre de la tarde.",
+    },
+    {
+        "scene_type": "errand_receipt",
+        "title_en": "Pet Vet Checklist",
+        "title_es": "Lista Veterinario",
+        "items_en": ["Vaccination booklet", "Flea refill", "Nail trim", "Ask about diet change"],
+        "items_es": ["Cartilla vacunación", "Refuerzo antipulgas", "Corte de uñas", "Preguntar cambio dieta"],
+        "hint_en": "Make one vet visit task with these items as subtasks.",
+        "hint_es": "Crea una tarea de veterinario con estos puntos como subtareas.",
+    },
+    {
+        "scene_type": "sticky_note",
+        "title_en": "Design Critique Follow-ups",
+        "title_es": "Ajustes de Diseño",
+        "items_en": ["Increase button contrast", "Fix mobile header wrap", "Export SVG icons"],
+        "items_es": ["Subir contraste botón", "Arreglar salto header móvil", "Exportar íconos SVG"],
+        "hint_en": "Add this critique note as tasks without inventing extra work.",
+        "hint_es": "Agrega esta nota de crítica sin inventar tareas extra.",
+    },
+    {
+        "scene_type": "notebook_list",
+        "title_en": "Travel Packing (Lisbon)",
+        "title_es": "Maleta Viaje (Oaxaca)",
+        "items_en": ["Passport copy", "EU plug adapter", "Light rain jacket", "Download offline maps"],
+        "items_es": ["Copia identificación", "Cargador portátil", "Chamarra ligera", "Descargar mapas sin red"],
+        "hint_en": "",
+        "hint_es": "",
+    },
+    {
+        "scene_type": "whiteboard_plan",
+        "title_en": "Home Network Upgrade",
+        "title_es": "Mejora Red de Casa",
+        "items_en": ["Measure attic cable run", "Label patch panel", "Set guest VLAN", "Backup router config"],
+        "items_es": ["Medir cableado techo", "Etiquetar panel", "Crear red invitados", "Respaldar router"],
+        "hint_en": "Structure this home lab board with realistic effort estimates.",
+        "hint_es": "Estructura este pizarrón técnico con estimaciones realistas.",
+    },
+    {
+        "scene_type": "calendar_schedule",
+        "title_en": "Remote Engineering Day",
+        "title_es": "Día Remoto Ingeniería",
+        "items_en": ["09:30 Arch review", "11:00 PR triage", "13:00 Lunch", "15:00 Demo rehearsal"],
+        "items_es": ["09:30 Revisión arq", "11:00 Triaje PRs", "13:00 Comida", "15:00 Ensayo demo"],
+        "hint_en": "Check if a 90-minute refactor fits without overlapping.",
+        "hint_es": "Revisa si cabe una refactorización de 90 minutos sin empalmar.",
+    },
+    {
+        "scene_type": "errand_receipt",
+        "title_en": "Backyard Garden Run",
+        "title_es": "Vivero y Jardín",
+        "items_en": ["Potting soil bag", "Basil seedlings", "Watering can spout", "Garden gloves"],
+        "items_es": ["Bolsa tierra negra", "Plantas albahaca", "Boquilla regadera", "Guantes jardinería"],
+        "hint_en": "Save this nursery list for Saturday morning.",
+        "hint_es": "Guarda esta lista del vivero para el sábado por la mañana.",
+    },
+    {
+        "scene_type": "sticky_note",
+        "title_en": "Freelance Admin",
+        "title_es": "Admin Freelance",
+        "items_en": ["Send invoice #104", "Follow up on deposit", "Archive signed NDA"],
+        "items_es": ["Enviar factura #104", "Confirmar anticipo", "Archivar contrato firmado"],
+        "hint_en": "Add these admin follow-ups cleanly.",
+        "hint_es": "Registra estos pendientes administrativos.",
+    },
+    {
+        "scene_type": "notebook_list",
+        "title_en": "Half-Marathon Training",
+        "title_es": "Plan Medio Maratón",
+        "items_en": ["Easy 5K run", "Foam roll calves", "Buy electrolyte packets", "Track Sunday pace"],
+        "items_es": ["Trote suave 5K", "Estirar pantorrillas", "Comprar electrolitos", "Registrar ritmo domingo"],
+        "hint_en": "Turn this training log into actionable reminders.",
+        "hint_es": "Convierte esta bitácora de entrenamiento en recordatorios claros.",
+    },
+    {
+        "scene_type": "whiteboard_plan",
+        "title_en": "Workshop Facilitation",
+        "title_es": "Taller de Equipo",
+        "items_en": ["Print agenda sheets", "Test projector HDMI", "Prepare breakout timers", "Collect feedback form"],
+        "items_es": ["Imprimir agendas", "Probar proyector HDMI", "Preparar cronómetros", "Compartir encuesta final"],
+        "hint_en": "",
+        "hint_es": "",
+    },
+    {
+        "scene_type": "calendar_schedule",
+        "title_en": "Teacher Prep Block",
+        "title_es": "Preparación Clase",
+        "items_en": ["08:00 Period 1", "10:15 Prep period", "12:30 Faculty lunch", "14:00 Lab setup"],
+        "items_es": ["08:00 Primera hora", "10:15 Hora libre", "12:30 Comida docentes", "14:00 Montar laboratorio"],
+        "hint_en": "Schedule grading 20 essays in the prep period if it fits.",
+        "hint_es": "Agenda calificar 20 ensayos en la hora libre si alcanza.",
+    },
+    {
+        "scene_type": "errand_receipt",
+        "title_en": "Pharmacy & Pantry",
+        "title_es": "Farmacia y Despensa",
+        "items_en": ["Allergy tablets", "Band-aids", "Whole-wheat pasta", "Canned tomatoes"],
+        "items_es": ["Tabletas alergia", "Curitas", "Pasta integral", "Tomate en lata"],
+        "hint_en": "Capture these errands for my evening run.",
+        "hint_es": "Captura estos pendientes para mi vuelta de la tarde.",
+    },
 )
 
 
@@ -419,6 +599,12 @@ def _build_contract_rules_block(brand: str, language: str) -> str:
         f"- Assistant final replies MUST be plain text (1-3 sentences): NO <think>/<thought> tags, NO Markdown headings (#), NO bullet lists, NO LaTeX, NO code fences.\n"
         f"- Warm persona final replies MUST contain NO emojis.\n"
         f"- Avoid awkward doubled template verb collisions such as 'porfa organiza organizar', 'anota anotar', 'add plan', 'add create', or 'add organize'.\n"
+        f"- DIVERSITY & QUALITY RULES (Qwen 3.5 2B/4B frontier bar):\n"
+        f"  * Vary natural, idiomatic assistant replies—NEVER reuse canned openings like 'Revisé tu agenda y agendé...' or 'I checked today's schedule and placed...'.\n"
+        f"  * NEVER leak user first-person state phrases into assistant replies (always use 'you/tu/te' when referring to the user).\n"
+        f"  * Distribute colorHex across ALL 8 palette hexes (especially #D6ECFF, #FBF6E2, #E8E2FF) and include realistic durations including 30 min.\n"
+        f"  * For create_action_plan: cover 2-6 main tasks, 2-5 subtasks each, mix high/medium/low priorities in non-monotonic order.\n"
+        f"  * For scheduledStartISO: ground dates explicitly against the CURRENT TIME line in system prompt across varied years (2025-2028), timezones (Z, -08:00, -07:00, -05:00, +01:00, +02:00), and non-round minutes (:05, :15, :30, :45).\n"
     )
 
 
@@ -476,7 +662,14 @@ def build_text_generation_prompt(
         + _build_contract_rules_block(brand, language)
         + extra_note
         + "\nOUTPUT FORMAT:\n"
-        + "Return valid JSON matching the provided schema: {\"records\": [...]}.\n"
+        + "Respond with ONLY raw valid JSON (no prose, no markdown fences): "
+        + '{"records": [{"scenario_tag": "<str>", "persona": "companion"|"strategist"|"warm", '
+        + '"device_language": "English"|"Spanish", "user_language": "English"|"Spanish", '
+        + '"messages": [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}, '
+        + '{"role": "assistant", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "...", "arguments": {...}}}]}, '
+        + '{"role": "tool", "tool_call_id": "call_1", "name": "...", "content": "<JSON string>"}, '
+        + '{"role": "assistant", "content": "..."}]}]}. '
+        + "Do NOT include any extra keys on record or message objects.\n"
     )
 
 
@@ -649,7 +842,10 @@ def build_media_generation_prompt(
             f"EXACT CONSOLIDATED USER PROMPT TEMPLATE:\n{consolidated_example}\n\n"
             f"ASSETS SYNTHESIZED:\n{assets_block}\n\n"
             + _build_contract_rules_block(brand, language)
-            + "\nOUTPUT FORMAT: Return JSON matching {\"records\": [...]}.\n"
+            + "\nOUTPUT FORMAT: Respond with ONLY raw JSON (no prose): "
+            + '{"records": [{"scenario_tag": "<str>", "persona": "companion"|"strategist"|"warm", '
+            + '"device_language": "English"|"Spanish", "user_language": "English"|"Spanish", '
+            + '"images": ["<relative path>"], "messages": [...]}]}.\n'
         )
 
     # mode == "vlm_direct"
@@ -677,7 +873,10 @@ def build_media_generation_prompt(
         f"{map_reduce_guidance}\n"
         f"EXACT SYSTEM PROMPT(S):\n{sys_blocks}\n\n"
         + _build_contract_rules_block(brand, language)
-        + "\nOUTPUT FORMAT: Return JSON matching {\"records\": [...]}.\n"
+        + "\nOUTPUT FORMAT: Respond with ONLY raw JSON (no prose): "
+        + '{"records": [{"scenario_tag": "<str>", "persona": "companion"|"strategist"|"warm", '
+        + '"device_language": "English"|"Spanish", "user_language": "English"|"Spanish", '
+        + '"images": ["<relative path>"], "messages": [...]}]}.\n'
     )
 
 
@@ -1035,6 +1234,7 @@ def generate_text_examples(
     effort: str | None = None,
     timeout_seconds: int | float = 180,
     max_retries: int = 1,
+    use_json_schema: bool = False,
 ) -> dict[str, Any]:
     """Generate, validate, deduplicate, and atomically store synthetic text SFT examples."""
     _validate_positive_int(count, "count", minimum=1)
@@ -1095,11 +1295,12 @@ def generate_text_examples(
     active_client = client or AgyClient(
         model=model,
         effort=effort,
+        no_server=False,
         timeout_seconds=timeout_seconds,
     )
     response = active_client.generate_json(
         prompt,
-        json_schema=schema,
+        json_schema=schema if use_json_schema else None,
         max_retries=max_retries,
     )
     candidates = _extract_candidates_from_response(response.parsed_json)
@@ -1393,6 +1594,7 @@ def _run_map_reduce_media_group(
     dry_run: bool,
     prompts_preview: list[dict[str, Any]],
     usage_acc: dict[str, int | float] | None = None,
+    use_json_schema: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     accepted_all: list[dict[str, Any]] = []
     rejected_all: list[dict[str, Any]] = []
@@ -1428,7 +1630,7 @@ def _run_map_reduce_media_group(
 
         resp = active_client.generate_json(
             batch_prompt,
-            json_schema=schema,
+            json_schema=schema if use_json_schema else None,
             add_dirs=add_dirs,
             max_retries=max_retries,
         )
@@ -1486,7 +1688,7 @@ def _run_map_reduce_media_group(
 
     cons_resp = active_client.generate_json(
         consolidate_prompt,
-        json_schema=schema,
+        json_schema=schema if use_json_schema else None,
         add_dirs=add_dirs,
         max_retries=max_retries,
     )
@@ -1535,6 +1737,7 @@ def generate_media_examples(
     effort: str | None = None,
     timeout_seconds: int | float = 180,
     max_retries: int = 1,
+    use_json_schema: bool = False,
 ) -> dict[str, Any]:
     """Generate multimodal SFT examples from real media_dir photos and synthetic fixtures."""
     _validate_positive_int(synthetic_count, "synthetic_count", minimum=0)
@@ -1594,6 +1797,7 @@ def generate_media_examples(
             or AgyClient(
                 model=model,
                 effort=effort,
+                no_server=False,
                 timeout_seconds=timeout_seconds,
             )
         )
@@ -1633,7 +1837,7 @@ def generate_media_examples(
         assert active_client is not None
         resp = active_client.generate_json(
             prompt,
-            json_schema=schema,
+            json_schema=schema if use_json_schema else None,
             add_dirs=add_dirs,
             max_retries=max_retries,
         )
@@ -1685,6 +1889,7 @@ def generate_media_examples(
                 dry_run=dry_run,
                 prompts_preview=prompts_preview,
                 usage_acc=usage_fallback,
+                use_json_schema=use_json_schema,
             )
             accepted_all.extend(acc_r)
             rejected_all.extend(rej_r)
@@ -1728,6 +1933,7 @@ def generate_media_examples(
             dry_run=dry_run,
             prompts_preview=prompts_preview,
             usage_acc=usage_fallback,
+            use_json_schema=use_json_schema,
         )
         accepted_all.extend(acc_b)
         rejected_all.extend(rej_b)

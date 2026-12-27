@@ -42,6 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gen_p.add_argument("--effort", default=None)
     gen_p.add_argument("--timeout-seconds", type=float, default=180.0)
     gen_p.add_argument("--max-retries", type=int, default=1)
+    gen_p.add_argument("--use-json-schema", action="store_true", help="Pass --json-schema to agy (off by default due to agy CLI timeout bug).")
 
     # generate-media
     med_p = sub.add_parser("generate-media", help="Generate multimodal VLM SFT examples.")
@@ -59,6 +60,7 @@ def _build_parser() -> argparse.ArgumentParser:
     med_p.add_argument("--effort", default=None)
     med_p.add_argument("--timeout-seconds", type=float, default=180.0)
     med_p.add_argument("--max-retries", type=int, default=1)
+    med_p.add_argument("--use-json-schema", action="store_true", help="Pass --json-schema to agy (off by default due to agy CLI timeout bug).")
 
     # validate
     val_p = sub.add_parser("validate", help="Validate JSONL files against Orbitoa/Qwen3.5 contracts.")
@@ -138,6 +140,7 @@ def main(
                 effort=args.effort,
                 timeout_seconds=args.timeout_seconds,
                 max_retries=args.max_retries,
+                use_json_schema=args.use_json_schema,
             )
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 0
@@ -178,6 +181,7 @@ def main(
                 effort=args.effort,
                 timeout_seconds=args.timeout_seconds,
                 max_retries=args.max_retries,
+                use_json_schema=args.use_json_schema,
             )
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 0
