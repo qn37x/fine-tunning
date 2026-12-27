@@ -61,6 +61,7 @@ def _build_parser() -> argparse.ArgumentParser:
     med_p.add_argument("--timeout-seconds", type=float, default=180.0)
     med_p.add_argument("--max-retries", type=int, default=1)
     med_p.add_argument("--use-json-schema", action="store_true", help="Pass --json-schema to agy (off by default due to agy CLI timeout bug).")
+    med_p.add_argument("--scene-offset", type=int, default=0, help="Starting index into synthetic seed scenes so repeated runs generate fresh images.")
 
     # validate
     val_p = sub.add_parser("validate", help="Validate JSONL files against Orbitoa/Qwen3.5 contracts.")
@@ -122,6 +123,7 @@ def main(
                 else make_client(
                     model=args.model,
                     effort=args.effort,
+                    no_server=False,
                     timeout_seconds=args.timeout_seconds,
                 )
             )
@@ -162,6 +164,7 @@ def main(
                 else make_client(
                     model=args.model,
                     effort=args.effort,
+                    no_server=False,
                     timeout_seconds=args.timeout_seconds,
                 )
             )
@@ -182,6 +185,7 @@ def main(
                 timeout_seconds=args.timeout_seconds,
                 max_retries=args.max_retries,
                 use_json_schema=args.use_json_schema,
+                scene_offset=args.scene_offset,
             )
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 0

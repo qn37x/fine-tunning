@@ -1431,6 +1431,7 @@ def _create_synthetic_fixture_groups(
     batch_demo_count: int,
     language: str,
     dry_run: bool = False,
+    scene_offset: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Create deterministic synthetic PNG fixtures (or in-memory previews when dry_run=True)."""
     direct_groups: list[dict[str, Any]] = []
@@ -1486,7 +1487,7 @@ def _create_synthetic_fixture_groups(
         assets: list[MediaAsset] = []
         hints: list[str] = []
         for p_idx in range(photo_count):
-            seed = _SYNTHETIC_SEED_SCENES[(idx + p_idx) % len(_SYNTHETIC_SEED_SCENES)]
+            seed = _SYNTHETIC_SEED_SCENES[(scene_offset + idx + p_idx) % len(_SYNTHETIC_SEED_SCENES)]
             title = seed[f"title_{lang}"]
             items = seed[f"items_{lang}"]
             hint = "" if empty_user else seed[f"hint_{lang}"]
@@ -1738,6 +1739,7 @@ def generate_media_examples(
     timeout_seconds: int | float = 180,
     max_retries: int = 1,
     use_json_schema: bool = False,
+    scene_offset: int = 0,
 ) -> dict[str, Any]:
     """Generate multimodal SFT examples from real media_dir photos and synthetic fixtures."""
     _validate_positive_int(synthetic_count, "synthetic_count", minimum=0)
@@ -1773,6 +1775,7 @@ def generate_media_examples(
         batch_demo_count=batch_demo_count,
         language=language,
         dry_run=dry_run,
+        scene_offset=scene_offset,
     )
 
     schema = get_generation_json_schema()
