@@ -1,0 +1,15 @@
+# Existing curated/quarantined JSONL datasets (tracked outside git)
+*.jsonl
+
+# Generated outputs & media fixtures
+generated/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Factory scratch/worktrees
+.factory/
+.worktrees/
