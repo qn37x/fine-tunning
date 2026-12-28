@@ -6,9 +6,22 @@ Guidance for AI agents working in `/home/qn37x/Projects/Livii/fine-tunning`.
 
 This directory contains the bilingual (**English / Spanish**) tool-calling SFT dataset for **Neblii**, a personal daily planning companion.
 
-- **Current contents:** Data files only (5 JSONL files, ~31.4 MB total). There are no training scripts, configs, package manifests, or tests yet.
-- **Version control:** This directory is **not** a git repository.
-- **Default assumption:** Treat the `*_clean.jsonl` files as curated source-of-truth splits. Do not overwrite them without explicit approval and a post-edit validation pass.
+- **Current contents:** Curated v2 JSONL splits (5 files, ~31.4 MB) plus the `dataset_gen/` Python CLI package (pure stdlib, 115 unit tests), `scripts/curate_v3.py`, `scripts/assemble_v3.py`, and staged v3 datasets under gitignored `generated/v3/`.
+- **Version control:** Local git repository on `main` (existing `*.jsonl` corpus files and `generated/` are gitignored).
+- **Default assumption:** Treat the `*_clean.jsonl` files as curated source-of-truth v2 splits. Do not overwrite them without explicit approval and a post-edit validation pass; stage new work under `generated/v3/` or explicit backup/merge flows (`dataset_gen merge --apply`).
+
+## Tooling & v3 Pipeline (`dataset_gen/` + `scripts/`)
+
+- **`dataset_gen/`** (see [README.md](file:///home/qn37x/Projects/Livii/fine-tunning/README.md)): pure Python 3 stdlib CLI (`python3 -m dataset_gen`) aligned to `qn37x/Orbitoa` `main` (`mlx-community/Qwen3.5-2B-4bit` & `Qwen3.5-4B-4bit` VLM).
+  - Subcommands: `generate`, `generate-media`, `validate`, `export`, `merge` (dry-run by default), `models`.
+  - Brand options: `--brand livii` (default, v2 honesty/scoping rules with canonical `Livii` branding), `--brand neblii` (legacy v2 clean corpus), `--brand livii-strict` (verbatim `Orbitoa/main` prompts).
+  - `agy` CLI note: defaults `use_json_schema=False` (passing `--json-schema` causes `agy -p` print timeouts on this host) and `no_server=False` (reuses shared CLI server for speed & prompt caching).
+  - Media support: ingests real photos via `--media-dir` (ImageMagick resource limits, `-strip`, `[0]` frame selector, streaming JPEG pixel-bomb protection) and generates 25 bilingual SVG→PNG/JPEG fixtures covering 1–3 photo direct VLM (`1024px`/`512px`) and 4+ photo batched visual map-reduce (`512px`, `vlm_map_reduce_batch` omitting `tools`, `vlm_map_reduce_consolidate` omitting `images`).
+- **Tests:** `python3 -m unittest discover -s tests` (115 tests passing).
+- **Staged v3 corpus (`generated/v3/`, built via `scripts/curate_v3.py` & `scripts/assemble_v3.py`):**
+  - `train_v3.jsonl` (**1,660** rows), `valid_v3.jsonl` (**133** rows), `test_ood_v3.jsonl` (**35** disjoint OOD rows), plus `test_clean_normalized.jsonl` (**244** legacy regression rows).
+  - Exports under `generated/v3/exports/*_mlx.jsonl` have single-encoded `function.arguments` JSON strings, `chat_template_kwargs.enable_thinking` (`False` when `reasoning_content` is absent to prevent Qwen 3.5 empty-`<think>` collapse), and Qwen3.5-VL `[{"type":"image","image":...}, ..., {"type":"text","text":...}]` user content arrays (run `mlx_vlm.lora` with CWD = `generated/v3`).
+  - Audited across 3 independent **Gemini Carbon (High)** rounds: **Overall `3.2 → 6.1 → 8.0 / 10`** (2B Reliability `8.3`, 4B Capability `8.6`, Eval Trustworthiness `7.6`, Multimodal `5.8`). `0` `Neblii` leaks, `0` wrong weekdays / past-scheduled tasks, `0` `>=0.50` cross-split leaks vs `test_ood_v3`, `0.00%` defect rate, canonical `TOOL_SPECS` & `{"error": "<msg>"}` tool-error JSON.
 
 ## File Inventory
 

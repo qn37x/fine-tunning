@@ -199,8 +199,10 @@ def _to_mlx_qwen35_record(rec: dict[str, Any]) -> dict[str, Any]:
     mod = out.get("modality", "text")
     persona = _detect_persona(out["messages"][0]["content"])
 
-    # Explicit enable_thinking matching Orbitoa runtime (`LiviiInteractionMode`).
-    enable_thinking = persona == "strategist" and mod == "text"
+    # Default enable_thinking=False for Stage-1 SFT rows without reasoning_content
+    # so Qwen 3.5's Jinja template never learns empty <think>\n\n</think> blocks.
+    has_reasoning = any(isinstance(m.get("reasoning_content"), str) and m["reasoning_content"].strip() for m in out["messages"])
+    enable_thinking = persona == "strategist" and mod == "text" and has_reasoning
     out["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
 
     # For Qwen3.5-VL image turns, format user content as [{"type":"image","image":...}, ..., {"type":"text","text":...}]
