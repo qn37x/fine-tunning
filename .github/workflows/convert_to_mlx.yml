@@ -47,7 +47,7 @@ jobs:
       - name: Install MLX & Hugging Face tooling
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install mlx mlx-lm huggingface_hub hf_transfer
+          python3 -m pip install mlx mlx-vlm huggingface_hub hf_transfer
 
       - name: Validate HF_TOKEN
         run: |
@@ -74,13 +74,14 @@ jobs:
             DST_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
             OUT_DIR="dist_mlx/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
 
-            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX) ==="
+            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX VLM) ==="
             rm -rf "${OUT_DIR}"
-            python3 -m mlx_lm.convert \
+            python3 -m mlx_vlm convert \
               --hf-path "${SRC_REPO}" \
               --mlx-path "${OUT_DIR}" \
               -q \
-              --q-bits 4
+              --q-bits 4 \
+              --q-group-size 64
 
             python3 - << PY
           import hashlib, json
