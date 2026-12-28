@@ -1,9 +1,3 @@
-# Existing curated/quarantined JSONL datasets (tracked outside git)
-*.jsonl
-
-# Generated outputs & media fixtures
-generated/
-
 # Python artifacts
 __pycache__/
 *.py[cod]
@@ -13,3 +7,9 @@ __pycache__/
 # Factory scratch/worktrees
 .factory/
 .worktrees/
+
+# Intermediate generation staging dirs (canonical v3 splits, exports, and media_images are tracked)
+generated/v3/r1_*/
+generated/v3/r2_*/
+generated/v3/*_base.jsonl
+generated/v3/quarantined_v3.jsonl

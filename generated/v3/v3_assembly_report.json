@@ -1,0 +1,60 @@
+{
+  "counts": {
+    "train_v3": 1660,
+    "valid_v3": 133,
+    "test_ood_v3": 35,
+    "added_v3_total": 144
+  },
+  "skipped": {
+    "r1_test_cross_lang:banned_semantic_leak": 1,
+    "r1_warm_tools:create_task_too_few_subtasks": 1,
+    "r2_media_en:dup_vs_train:exact_user_duplicate": 1,
+    "r2_media_es:dup_vs_train:exact_user_duplicate": 1,
+    "r2_test_avoid_dup:dup_vs_train:cross_split_near_duplicate": 1,
+    "r2_test_oos:dup_vs_train:cross_split_near_duplicate": 1,
+    "r2_test_warm:create_task_too_few_subtasks": 2
+  },
+  "neblii_leaks": 0,
+  "wrong_weekdays": 0,
+  "tool_errors_normalized": 16,
+  "modalities": {
+    "text": 1803,
+    "vlm_direct": 13,
+    "vlm_map_reduce_batch": 8,
+    "vlm_map_reduce_consolidate": 4
+  },
+  "personas": {
+    "companion": 1440,
+    "strategist": 231,
+    "warm": 149,
+    "vision_batch": 8
+  },
+  "tool_error_rows": 21,
+  "ws_ops_total": {
+    "move_task": 41,
+    "complete_task": 36,
+    "create_list": 35,
+    "update_task": 19,
+    "create_task": 9,
+    "reopen_task": 8,
+    "add_subtasks": 8,
+    "merge_tasks": 7,
+    "delete_task": 7,
+    "convert_to_routine": 7,
+    "reorder_tasks": 7,
+    "update_list": 7,
+    "delete_list": 5
+  },
+  "action_plan_task_counts": {
+    "2": 104,
+    "3": 107,
+    "4": 15,
+    "5": 6,
+    "6": 4
+  },
+  "action_plan_priorities": {
+    "high": 464,
+    "medium": 136,
+    "low": 43
+  }
+}
