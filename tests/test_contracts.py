@@ -308,7 +308,7 @@ class ConstantsTests(unittest.TestCase):
         self.assertEqual(VALID_SCOPES, ("active", "all", "today", "inbox"))
         self.assertEqual(
             COLOR_PALETTE,
-            ("#C7E2F0", "#D7E7D0", "#FFF8E7", "#F4E9B8", "#F5D6C3", "#D6ECFF", "#FBF6E2", "#E8E2FF"),
+            ("#C7E2F0", "#D7E7D0", "#FFF8E7", "#F4E9B8", "#F5D6C3", "#D6ECFF", "#FBF6E2"),
         )
 
     def test_tool_error_messages_for_both_brands(self) -> None:
@@ -331,6 +331,34 @@ class ConstantsTests(unittest.TestCase):
             },
         }
         self.assertEqual(TOOL_ERROR_MESSAGES, expected)
+
+    def test_color_palette_has_no_purple_or_lavender(self) -> None:
+        import colorsys
+
+        self.assertNotIn("#E8E2FF", COLOR_PALETTE)
+        for hex_color in COLOR_PALETTE:
+            self.assertRegex(hex_color, r"^#[0-9A-F]{6}$")
+            r = int(hex_color[1:3], 16) / 255.0
+            g = int(hex_color[3:5], 16) / 255.0
+            b = int(hex_color[5:7], 16) / 255.0
+            h, s, _ = colorsys.rgb_to_hsv(r, g, b)
+            hue_deg = h * 360.0
+            is_purple = (245.0 <= hue_deg <= 320.0) and (s > 0.05)
+            self.assertFalse(is_purple, f"Purple/lavender color forbidden in COLOR_PALETTE: {hex_color} (H={hue_deg:.1f}, S={s:.2f})")
+
+    def test_livii_branding_has_no_neblii_or_gemma_leaks(self) -> None:
+        for brand in ("livii", "livii-strict"):
+            for persona in ("companion", "strategist", "warm"):
+                for lang in ("English", "Spanish"):
+                    prompt = get_system_prompt(persona, lang, brand=brand)
+                    lower = prompt.lower()
+                    self.assertIn("livii", lower)
+                    self.assertNotIn("neblii", lower)
+                    self.assertNotIn("gemma", lower)
+        for msg in TOOL_ERROR_MESSAGES["livii"].values():
+            lower = msg.lower()
+            self.assertNotIn("neblii", lower)
+            self.assertNotIn("gemma", lower)
 
 
 class SystemPromptTests(unittest.TestCase):

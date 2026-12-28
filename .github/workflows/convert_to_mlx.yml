@@ -1,0 +1,148 @@
+name: Convert Livii Qwen3.5 Merged Models to 4-bit MLX
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_size:
+        description: "Model size(s) to convert to 4-bit MLX"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - "2b"
+          - "4b"
+          - "both"
+      version_tag:
+        description: "Dataset/model version tag"
+        required: true
+        default: "v4"
+        type: string
+      upload_r2:
+        description: "Upload 4-bit MLX tarballs + SHA-256 manifest to Cloudflare R2"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: convert-mlx-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  convert-mlx:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_OWNER: qn37x
+      VERSION_TAG: ${{ inputs.version_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install MLX & Hugging Face tooling
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install mlx mlx-lm huggingface_hub hf_transfer
+
+      - name: Validate HF_TOKEN
+        run: |
+          if [ -z "${HF_TOKEN}" ]; then
+            echo "ERROR: HF_TOKEN secret is not configured." >&2
+            exit 1
+          fi
+
+      - name: Convert merged model(s) to 4-bit MLX and generate SHA-256 manifest
+        run: |
+          set -euo pipefail
+          export HF_HUB_ENABLE_HF_TRANSFER=1
+
+          if [ "${{ inputs.model_size }}" = "both" ]; then
+            SIZES="2b 4b"
+          else
+            SIZES="${{ inputs.model_size }}"
+          fi
+
+          mkdir -p dist_mlx
+
+          for SIZE in ${SIZES}; do
+            SRC_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-merged"
+            DST_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
+            OUT_DIR="dist_mlx/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
+
+            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX) ==="
+            rm -rf "${OUT_DIR}"
+            python3 -m mlx_lm.convert \
+              --hf-path "${SRC_REPO}" \
+              --mlx-path "${OUT_DIR}" \
+              -q \
+              --q-bits 4
+
+            python3 - << PY
+          import hashlib, json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          out_dir = Path("${OUT_DIR}")
+          files = []
+          sums_lines = []
+          for p in sorted(out_dir.rglob("*")):
+              if p.is_file() and p.name not in ("manifest_sha256.json", "SHA256SUMS.txt"):
+                  h = hashlib.sha256()
+                  with p.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  digest = h.hexdigest()
+                  rel = p.relative_to(out_dir).as_posix()
+                  files.append({"path": rel, "bytes": p.stat().st_size, "sha256": digest})
+                  sums_lines.append(f"{digest}  {rel}")
+
+          manifest = {
+              "model_id": "${DST_REPO}",
+              "source_merged_repo": "${SRC_REPO}",
+              "quantization": {"format": "mlx", "bits": 4},
+              "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+              "total_bytes": sum(f["bytes"] for f in files),
+              "files": files,
+          }
+          (out_dir / "manifest_sha256.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          (out_dir / "SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+          print(f"Manifest written: {len(files)} files, {manifest['total_bytes'] / (1024**2):.1f} MB")
+          PY
+
+            python3 - << PY
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.create_repo(repo_id="${DST_REPO}", private=True, exist_ok=True)
+          api.upload_folder(
+              folder_path="${OUT_DIR}",
+              repo_id="${DST_REPO}",
+              repo_type="model",
+              commit_message="Upload 4-bit MLX package + SHA-256 manifest (${VERSION_TAG})",
+          )
+          print("Uploaded to Hugging Face:", "${DST_REPO}")
+          PY
+          done
+
+      - name: Upload 4-bit MLX bundles to Cloudflare R2 (optional)
+        if: ${{ inputs.upload_r2 }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install awscli
+          for DIR in dist_mlx/livii-qwen35-*-mlx-4bit; do
+            NAME=$(basename "${DIR}")
+            aws s3 sync "${DIR}" "s3://${R2_BUCKET}/models/${NAME}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --delete
+          done

@@ -34,7 +34,6 @@ COLOR_PALETTE: tuple[str, ...] = (
     "#F5D6C3",
     "#D6ECFF",
     "#FBF6E2",
-    "#E8E2FF",
 )
 
 _TOOL_ERROR_TEMPLATES: dict[str, str] = {
