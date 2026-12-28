@@ -37,6 +37,7 @@ from dataset_gen.contracts import (
 from dataset_gen.media import (
     MediaAsset,
     SUPPORTED_IMAGE_EXTENSIONS,
+    effective_image_long_edge,
     generate_synthetic_image,
     image_batches,
     ingest_media_directory,
@@ -1445,7 +1446,9 @@ def _create_synthetic_fixture_groups(
         title: str,
         items: list[str],
         lang: str,
+        max_dimension: int | None = None,
     ) -> MediaAsset:
+        target_max = int(max_dimension or MODEL_PROFILE["default_image_max_dim"])
         if dry_run:
             rel_from_out = img_path.resolve(strict=False).relative_to(out_root.resolve()).as_posix()
             return MediaAsset(
@@ -1457,8 +1460,8 @@ def _create_synthetic_fixture_groups(
                 language=lang,
                 description=f"Synthetic {scene_type} ({lang}) scene: {title}",
                 expected_items=list(items),
-                width=int(MODEL_PROFILE["default_image_max_dim"]),
-                height=int(MODEL_PROFILE["default_image_max_dim"]),
+                width=target_max,
+                height=target_max,
             )
         asset = generate_synthetic_image(
             img_path,
@@ -1466,6 +1469,7 @@ def _create_synthetic_fixture_groups(
             title=title,
             items=items,
             language=lang,
+            max_dimension=target_max,
         )
         rel_from_out = Path(asset.abs_path).relative_to(out_root.resolve()).as_posix()
         asset.relative_path = rel_from_out
@@ -1484,6 +1488,7 @@ def _create_synthetic_fixture_groups(
             empty_user = False
 
         group_dir = synth_dir / f"direct_{idx + 1}"
+        group_max_dim = effective_image_long_edge(int(MODEL_PROFILE["default_image_max_dim"]), photo_count)
         assets: list[MediaAsset] = []
         hints: list[str] = []
         for p_idx in range(photo_count):
@@ -1501,6 +1506,7 @@ def _create_synthetic_fixture_groups(
                     title=title,
                     items=items,
                     lang=lang,
+                    max_dimension=group_max_dim,
                 )
             )
 
@@ -1518,9 +1524,12 @@ def _create_synthetic_fixture_groups(
         lang = langs[demo_idx % len(langs)]
         photo_count = 4 + (demo_idx % 3)  # 4..6 photos
         demo_dir = synth_dir / f"batch_demo_{demo_idx + 1}"
+        batch_max_dim = int(MODEL_PROFILE["batch_image_long_edge"])
         assets = []
         for p_idx in range(photo_count):
-            seed = _SYNTHETIC_SEED_SCENES[(demo_idx + p_idx) % len(_SYNTHETIC_SEED_SCENES)]
+            seed = _SYNTHETIC_SEED_SCENES[
+                (scene_offset + synthetic_count + demo_idx * 4 + p_idx) % len(_SYNTHETIC_SEED_SCENES)
+            ]
             img_path = demo_dir / f"batch_{p_idx + 1}_{seed['scene_type']}.png"
             assets.append(
                 _make_asset(
@@ -1529,6 +1538,7 @@ def _create_synthetic_fixture_groups(
                     title=seed[f"title_{lang}"],
                     items=seed[f"items_{lang}"],
                     lang=lang,
+                    max_dimension=batch_max_dim,
                 )
             )
         batch_goal = (

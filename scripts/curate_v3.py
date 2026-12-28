@@ -50,7 +50,8 @@ _ASST_PRONOUN_LEAK_RE = re.compile(
     r"(?:\bwhen i['’]ve\b|\bwhen i['’]m\b|\bwhen i feel\b|\bwhen i have\b|\bi['’]m rushing\b|"
     r"\bi['’]ve got a quiet\b|\bcuando traigo\b|\bcuando vengo\b|\bcuando siento que\b|"
     r"\bcuando estoy agotad|\bcuando voy corriendo\b|\bdespués de todo lo que cargué\b|"
-    r"\btras haber tenido mi\b|\ben mi escritorio\b|\ben mi turno\b|\bcon mi junta\b)",
+    r"\btras haber tenido mi\b|\ben mi escritorio\b|\ben mi turno\b|\bcon mi junta\b|"
+    r"\b(?:at|for|in) my desk\b|\(my desk\)|\(mi escritorio\)|\bmi tarea\b)",
     re.IGNORECASE,
 )
 
@@ -69,24 +70,26 @@ _WARM_BURNOUT_ASST_RE = re.compile(
 
 _ASST_BARE_INF_RE = re.compile(
     r"(?:\bof (?:inspect|review|check|send|draft|update|call|clean|fix|wash|sort|pull|prep|test|pack|confirm|pay|buy|drop|pick|schedule|organize|build|write|audit|book|reconcile|replace|vacuum|rotate|measure)\b|"
-    r"\btackling (?:inspect|review|check|send|draft|update|call|clean|fix|wash|sort|pull|prep|test|pack|confirm|pay|buy|drop|pick|schedule|organize|build|write|audit|book|reconcile|replace|vacuum|rotate|measure)\b)",
+    r"\btackling (?:inspect|review|check|send|draft|update|call|clean|fix|wash|sort|pull|prep|test|pack|confirm|pay|buy|drop|pick|schedule|organize|build|write|audit|book|reconcile|replace|vacuum|rotate|measure)\b|"
+    r"\b(?:with|about|on|for) (?:wash|buy|clean|call|send|draft|sort|pull|prep|test|pack|confirm|pay|fix|update|review|check) the\b)",
     re.IGNORECASE,
 )
 
 # Multi-verb collisions in Spanish (beyond exact same-stem repeats filtered in v1)
 _ES_VERB_STACK_RE = re.compile(
-    r"\b(?:organiza|organizar|anota|anotar|agrega|agregar|crea|crear|programa|programar|planea|planear|acomoda|acomodar)\s+"
-    r"(?:organizar|acomodar|instalar|revisar|confirmar|preparar|armar|limpiar|mandar|enviar|actualizar|llamar|pagar|comprar|reparar|ordenar|programar|planear|agendar|redactar|sacar|checar|hacer)\b",
+    r"\b(?:organiza|organizar|anota|anotar|agrega|agregar|agendar|crea|crear|programa|programar|planea|planear|acomoda|acomodar|necesito meter|quiero sacar)\s+"
+    r"(?:organizar|acomodar|instalar|revisar|confirmar|preparar|armar|limpiar|mandar|enviar|actualizar|llamar|pagar|comprar|reparar|ordenar|programar|planear|agendar|redactar|sacar|checar|hacer|llevar)\b",
     re.IGNORECASE,
 )
 
 _ES_FIJATE_INF_RE = re.compile(r"\bfíjate que\s+[a-záéíóúñ]+(?:ar|er|ir)\b", re.IGNORECASE)
 _EN_ADD_BARE_VERB_RE = re.compile(
-    r"\b(?:help me add|let's add|please add|add|log)\s+"
+    r"\b(?:help me add|let's add|please add|add|log|to schedule|slot in)\s+"
     r"(?:buy|wash|clean|call|send|draft|sort|pull|prep|test|pack|confirm|pay|fix|update|review|check|schedule|organize|plan|create|build|write|audit|book|reconcile|replace|vacuum|rotate|take|renew|make|set|jump|pick|drop|measure|label|fold|wipe|rinse|trim|check)\b",
     re.IGNORECASE,
 )
 _EN_JUMP_VERB_RE = re.compile(r"\bjump straight into\s+(?:buy|wash|clean|call|send|draft|sort|pull|prep|test|pack|confirm|pay|fix|update|review|check|schedule|organize|plan|create|build|write|audit|book|reconcile|replace|vacuum|rotate|take|renew|make)\b", re.IGNORECASE)
+_DOUBLED_TEMPORAL_RE = re.compile(r"(?:\bhoy\b.*\bhoy\b|\btoday\b.*\btoday\b)", re.IGNORECASE)
 
 _BAD_LIST_CASING_RE = re.compile(r"(?:\bThe [a-z][a-z\s]+ Focus\b|\bPrioridad (?:la|el|los|las) [a-z])")
 
@@ -350,6 +353,8 @@ def _check_semantic_defect(rec: dict[str, Any]) -> str | None:
             return "en_add_bare_verb_collision"
         if _EN_JUMP_VERB_RE.search(combined_user):
             return "en_jump_bare_verb_collision"
+        if _DOUBLED_TEMPORAL_RE.search(combined_user):
+            return "doubled_temporal_adverb"
     if is_orb and _BAD_LIST_CASING_RE.search(combined_asst):
         return "bad_list_title_casing"
     return None
@@ -362,8 +367,9 @@ def _reply_template_key(rec: dict[str, Any]) -> str:
         "",
     )
     tcs = tuple(tc["function"]["name"] for m in rec["messages"] if m.get("tool_calls") for tc in m["tool_calls"])
-    # First 5 words captures exact ORB template family cleanly
-    prefix = " ".join(final.lower().split()[:5])
+    # First 5 words with digits normalized captures exact ORB template family cleanly
+    norm_final = re.sub(r"\d+", "N", final.lower())
+    prefix = " ".join(norm_final.split()[:5])
     return f"{tcs}|{prefix}"
 
 
@@ -385,7 +391,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build Phase A curated v3 dataset under generated/v3/")
     parser.add_argument("--corpus-dir", default=".")
     parser.add_argument("--output-dir", default="generated/v3")
-    parser.add_argument("--max-per-template", type=int, default=90, help="Cap identical ORB reply-template clusters in train")
+    parser.add_argument("--max-per-template", type=int, default=45, help="Cap identical ORB reply-template clusters in train")
+    parser.add_argument("--max-per-valid-template", type=int, default=8, help="Cap identical ORB reply-template clusters in valid")
     args = parser.parse_args()
 
     rng = random.Random(_RNG_SEED)
@@ -420,12 +427,18 @@ def main() -> int:
     for idx, r in enumerate(test_norm):
         test_index.add_record(r, source=f"test_norm:{idx}")
 
+    rej_index = DedupeIndex(ngram_size=3, track_ngrams=True)
+    for idx, r in enumerate(rej_raw):
+        rej_index.add_record(r, source=f"rejected:{idx}")
+
     # 2. Clean & filter valid_raw -> valid_v3_base.jsonl
     valid_kept: list[dict[str, Any]] = []
     valid_index = DedupeIndex(ngram_size=3, track_ngrams=True)
+    valid_template_counts = Counter()
     for idx, rec in enumerate(valid_raw):
         is_prot = _is_protected_non_orb(rec, syn_msgs_set)
-        if not is_prot:
+        is_syn_only = json.dumps(rec["messages"], ensure_ascii=False, sort_keys=True) in syn_msgs_set
+        if not is_syn_only:
             defect = _check_semantic_defect(rec)
             if defect:
                 q_counts[f"valid:{defect}"] += 1
@@ -436,9 +449,20 @@ def main() -> int:
         if not is_prot:
             is_dup, reason, detail = test_index.check(nrec, near_dup_threshold=0.65)
             if is_dup:
-                q_counts[f"valid:leak_vs_test"] += 1
+                q_counts["valid:leak_vs_test"] += 1
                 quarantined.append({"source_split": "valid", "source_index": idx, "reason_code": "leak_vs_test", "detail": detail, "record": rec})
                 continue
+            is_dup_r, _, detail_r = rej_index.check(nrec, near_dup_threshold=0.65)
+            if is_dup_r:
+                q_counts["valid:leak_vs_rejected"] += 1
+                quarantined.append({"source_split": "valid", "source_index": idx, "reason_code": "leak_vs_rejected", "detail": detail_r, "record": rec})
+                continue
+            vtkey = _reply_template_key(nrec)
+            if valid_template_counts[vtkey] >= args.max_per_valid_template:
+                q_counts["valid:template_cap_downsampled"] += 1
+                quarantined.append({"source_split": "valid", "source_index": idx, "reason_code": "template_cap_downsampled", "detail": vtkey, "record": rec})
+                continue
+            valid_template_counts[vtkey] += 1
         valid_kept.append(nrec)
         valid_index.add_record(nrec, source=f"valid_v3:{len(valid_kept)}")
 
@@ -447,7 +471,8 @@ def main() -> int:
     train_candidates: list[tuple[bool, int, dict[str, Any]]] = []
     for idx, rec in enumerate(train_raw):
         is_prot = _is_protected_non_orb(rec, syn_msgs_set)
-        if not is_prot:
+        is_syn_only = json.dumps(rec["messages"], ensure_ascii=False, sort_keys=True) in syn_msgs_set
+        if not is_syn_only:
             defect = _check_semantic_defect(rec)
             if defect:
                 q_counts[f"train:{defect}"] += 1
@@ -476,6 +501,16 @@ def main() -> int:
             if is_dup_v:
                 q_counts["train:leak_vs_valid"] += 1
                 quarantined.append({"source_split": "train", "source_index": idx, "reason_code": "leak_vs_valid", "detail": detail_v, "record": rec})
+                continue
+            is_dup_r, _, detail_r = rej_index.check(nrec, near_dup_threshold=0.65)
+            if is_dup_r:
+                q_counts["train:leak_vs_rejected"] += 1
+                quarantined.append({"source_split": "train", "source_index": idx, "reason_code": "leak_vs_rejected", "detail": detail_r, "record": rec})
+                continue
+            is_dup_self, _, detail_self = train_index.check(nrec, near_dup_threshold=0.65)
+            if is_dup_self:
+                q_counts["train:intra_train_near_dup"] += 1
+                quarantined.append({"source_split": "train", "source_index": idx, "reason_code": "intra_train_near_dup", "detail": detail_self, "record": rec})
                 continue
             tkey = _reply_template_key(nrec)
             if template_counts[tkey] >= args.max_per_template:
