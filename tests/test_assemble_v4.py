@@ -195,3 +195,28 @@ class V4ContractAndBackendTests(unittest.TestCase):
         self.assertEqual(resp.status, "SUCCESS")
         self.assertEqual(resp.parsed_json, {"ok": True, "records": []})
         self.assertEqual(resp.usage["total_tokens"], 20)
+
+    def test_agy_client_vertex_ai_backend(self) -> None:
+        from unittest.mock import patch
+        from dataset_gen.agy_client import AgyClient
+
+        class _FakeHTTPResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self) -> bytes:
+                return json.dumps({
+                    "candidates": [{"content": {"parts": [{"text": "{\"records\": [{\"id\": 1}]}"}]}}],
+                    "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15},
+                }).encode("utf-8")
+
+        client = AgyClient(model="gemini-4-neon-high", backend="vertex-ai", api_key="vx-test-key")
+        self.assertEqual(client.resolved_backend, "vertex-ai")
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp()) as mocked:
+            resp = client.generate_json("Return JSON")
+            req = mocked.call_args[0][0]
+            self.assertIn("aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon-high:generateContent", req.full_url)
+        self.assertEqual(resp.status, "SUCCESS")
+        self.assertEqual(resp.parsed_json, {"records": [{"id": 1}]})
+

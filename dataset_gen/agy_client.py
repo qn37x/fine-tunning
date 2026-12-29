@@ -390,10 +390,13 @@ class AgyClient:
         backend: str = "auto",
         api_key: str | None = None,
     ) -> None:
-        if backend not in ("auto", "agy", "gemini-api"):
-            raise ValueError(f"backend must be 'auto', 'agy', or 'gemini-api', got {backend!r}")
+        if backend not in ("auto", "agy", "gemini-api", "vertex-ai"):
+            raise ValueError(f"backend must be 'auto', 'agy', 'gemini-api', or 'vertex-ai', got {backend!r}")
         self.backend = backend
-        self.api_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+        self.api_key = api_key if api_key is not None else (os.environ.get("VERTEX_API_KEY") or os.environ.get("GEMINI_API_KEY", ""))
+        self.gcp_project = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+        self.gcp_location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+        self.vertex_access_token = os.environ.get("VERTEX_ACCESS_TOKEN", "")
         self.agy_bin = _validate_non_empty_str(agy_bin, "agy_bin")
         self.model = _validate_non_empty_str(model, "model")
         if effort is not None:
@@ -422,9 +425,13 @@ class AgyClient:
             return "agy"
         if self.backend == "gemini-api":
             return "gemini-api"
+        if self.backend == "vertex-ai":
+            return "vertex-ai"
         # auto: prefer local agy CLI when available, otherwise use Gemini API if GEMINI_API_KEY is present
         if shutil.which(self.agy_bin) is not None or self.runner is not _default_runner:
             return "agy"
+        if os.environ.get("VERTEX_API_KEY") or (self.gcp_project and self.vertex_access_token):
+            return "vertex-ai"
         if self.api_key:
             return "gemini-api"
         return "agy"
@@ -539,12 +546,14 @@ class AgyClient:
             timeout_seconds=self.timeout_seconds,
         )
 
-        use_gemini_api = self.resolved_backend == "gemini-api"
+        resolved = self.resolved_backend
         last_error: AgyClientError | None = None
         for _ in range(max_retries + 1):
             try:
-                if use_gemini_api:
+                if resolved == "gemini-api":
                     response = self._invoke_gemini_api_once(prompt, expect_json=expect_json)
+                elif resolved == "vertex-ai":
+                    response = self._invoke_vertex_ai_once(prompt, expect_json=expect_json)
                 else:
                     response = self._invoke_once(cmd, expect_json=expect_json)
             except _AttemptFailure as exc:
@@ -749,6 +758,100 @@ class AgyClient:
         if not text.strip():
             raise _AttemptFailure(
                 f"Empty candidate text from Gemini API: {_snippet(raw)}",
+                duration_seconds=elapsed,
+            )
+
+        meta = payload.get("usageMetadata") or {}
+        usage = {
+            "input_tokens": int(meta.get("promptTokenCount") or 0),
+            "output_tokens": int(meta.get("candidatesTokenCount") or 0),
+            "thinking_tokens": int(meta.get("thoughtsTokenCount") or 0),
+            "cache_read_tokens": int(meta.get("cachedContentTokenCount") or 0),
+            "total_tokens": int(meta.get("totalTokenCount") or 0),
+        }
+        try:
+            parsed_json = extract_json_payload(text) if expect_json else None
+        except AgyClientError as exc:
+            raise _AttemptFailure(str(exc), usage=usage, duration_seconds=elapsed) from exc
+
+        return AgyResponse(
+            status="SUCCESS",
+            text=text,
+            parsed_json=parsed_json,
+            conversation_id="",
+            duration_seconds=elapsed,
+            num_turns=1,
+            usage=usage,
+            raw_envelope=payload,
+        )
+
+    def _invoke_vertex_ai_once(self, prompt: str, *, expect_json: bool) -> AgyResponse:
+        started = time.monotonic()
+        model_id = self.model
+        if model_id.startswith("models/"):
+            model_id = model_id[len("models/"):]
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)",
+        }
+        if self.gcp_project and self.vertex_access_token:
+            host = "aiplatform.googleapis.com" if self.gcp_location == "global" else f"{self.gcp_location}-aiplatform.googleapis.com"
+            url = (
+                f"https://{host}/v1/projects/{self.gcp_project}"
+                f"/locations/{self.gcp_location}/publishers/google/models/{model_id}:generateContent"
+            )
+            headers["Authorization"] = f"Bearer {self.vertex_access_token}"
+        elif self.api_key:
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_id}:generateContent"
+            headers["x-goog-api-key"] = self.api_key
+        else:
+            raise _AttemptFailure(
+                "VERTEX_API_KEY or (GOOGLE_CLOUD_PROJECT + VERTEX_ACCESS_TOKEN) is required for backend='vertex-ai'",
+                retryable=False,
+            )
+
+        gen_cfg: dict[str, Any] = {"temperature": 0.7}
+        if expect_json:
+            gen_cfg["responseMimeType"] = "application/json"
+        body = json.dumps(
+            {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            elapsed = max(0.0, time.monotonic() - started)
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            retryable = exc.code in (429, 500, 502, 503, 504)
+            raise _AttemptFailure(
+                f"Vertex AI HTTP {exc.code}: {detail}",
+                retryable=retryable,
+                duration_seconds=elapsed,
+            ) from exc
+        except Exception as exc:
+            elapsed = max(0.0, time.monotonic() - started)
+            raise _AttemptFailure(
+                f"Vertex AI request failed: {exc}",
+                retryable=True,
+                duration_seconds=elapsed,
+            ) from exc
+        elapsed = max(0.0, time.monotonic() - started)
+
+        try:
+            payload = _strict_json_loads(raw, error_prefix="Invalid JSON from Vertex AI")
+        except AgyClientError as exc:
+            raise _AttemptFailure(str(exc), duration_seconds=elapsed) from exc
+
+        candidates = payload.get("candidates") or []
+        parts = (((candidates[0].get("content") or {}).get("parts")) if candidates else None) or []
+        text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+        if not text.strip():
+            raise _AttemptFailure(
+                f"Empty candidate text from Vertex AI: {_snippet(raw)}",
                 duration_seconds=elapsed,
             )
 

@@ -241,7 +241,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=4, help="Number of parallel worker threads.")
     parser.add_argument("--timeout-seconds", type=float, default=360.0, help="Per-call agy CLI timeout in seconds.")
     parser.add_argument("--max-retries", type=int, default=2, help="Retries per agy CLI call.")
-    parser.add_argument("--backend", choices=["auto", "agy", "gemini-api"], default="auto", help="Generation backend (agy CLI on CachyOS or gemini-api via GEMINI_API_KEY).")
+    parser.add_argument("--backend", choices=["auto", "agy", "gemini-api", "vertex-ai"], default="auto", help="Generation backend (agy CLI on CachyOS or gemini-api via GEMINI_API_KEY).")
     parser.add_argument("--auto-push", action="store_true", help="Automatically git add/commit/push progress checkpoints to origin main.")
     parser.add_argument("--push-every", type=int, default=20, help="Commit and push every N completed jobs when --auto-push is enabled.")
     parser.add_argument("--dry-run", action="store_true")
