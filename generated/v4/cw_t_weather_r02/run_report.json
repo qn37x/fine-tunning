@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "dry_run": false,
+  "scenario": "weather_aware_planning",
+  "persona": "companion",
+  "language": "both",
+  "brand": "livii",
+  "split": "train",
+  "model": "gemini-4-neon-high",
+  "requested_count": 10,
+  "returned_count": 12,
+  "accepted_count": 12,
+  "rejected_count": 0,
+  "text_examples_path": "generated/v4/cw_t_weather_r02/text_examples.jsonl",
+  "rejected_path": "generated/v4/cw_t_weather_r02/rejected_generated.jsonl",
+  "usage": {
+    "calls": 1,
+    "failures": 0,
+    "duration_seconds": 255.410050503,
+    "input_tokens": 29828,
+    "output_tokens": 35212,
+    "thinking_tokens": 10506,
+    "cache_read_tokens": 0,
+    "total_tokens": 65040
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "dry_run": false,
+  "scenario": "calendar_scheduling",
+  "persona": "companion",
+  "language": "both",
+  "brand": "livii",
+  "split": "train",
+  "model": "gemini-4-neon-high",
+  "requested_count": 10,
+  "returned_count": 10,
+  "accepted_count": 10,
+  "rejected_count": 0,
+  "text_examples_path": "generated/v4/cw_t_sched_r01/text_examples.jsonl",
+  "rejected_path": "generated/v4/cw_t_sched_r01/rejected_generated.jsonl",
+  "usage": {
+    "calls": 1,
+    "failures": 0,
+    "duration_seconds": 245.992785519,
+    "input_tokens": 24465,
+    "output_tokens": 27674,
+    "thinking_tokens": 13947,
+    "cache_read_tokens": 0,
+    "total_tokens": 52139
+  }
+}

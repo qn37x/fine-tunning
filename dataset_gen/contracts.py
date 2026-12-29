@@ -43,6 +43,12 @@ _TOOL_ERROR_TEMPLATES: dict[str, str] = {
     "taskNotFound": "{brand} couldn't find that task in your plan.",
     "emptySteps": "Add at least one step so {brand} can break this task down.",
     "persistenceFailed": "{brand} couldn't save your task changes right now. Please try again.",
+    "googleNotLinked": "{brand} isn't connected to your Google Calendar yet.",
+    "calendarPermissionDenied": "{brand} doesn't have permission to access your calendar right now.",
+    "locationPermissionDenied": "{brand} needs location access to check local weather.",
+    "readOnlyCalendar": "That calendar is read-only, so {brand} can't edit events there.",
+    "eventNotFound": "{brand} couldn't find that calendar event.",
+    "weatherUnavailable": "{brand} couldn't reach WeatherKit right now. Please try again.",
 }
 
 TOOL_ERROR_MESSAGES: dict[str, dict[str, str]] = {
@@ -135,8 +141,11 @@ TOOL_SPECS: list[dict[str, Any]] = [
     ),
     _make_tool_spec(
         name="list_today_tasks",
-        description="Returns today's tasks and time blocks to prevent scheduling overlaps.",
-        properties={},
+        description="Returns today's tasks and time blocks (or a requested ISO date range) to prevent scheduling overlaps.",
+        properties={
+            "startISO": _schema_prop("string", "Optional ISO-8601 start date-time filter (defaults to start of today)."),
+            "endISO": _schema_prop("string", "Optional ISO-8601 end date-time filter (defaults to end of today)."),
+        },
     ),
     _make_tool_spec(
         name="create_action_plan",
@@ -149,6 +158,39 @@ TOOL_SPECS: list[dict[str, Any]] = [
             ),
         },
         required=["planTitle", "tasksJSON"],
+    ),
+    _make_tool_spec(
+        name="list_calendar_events",
+        description="Returns connected Apple/Google calendars (sync status, writable flag) and events in the requested range.",
+        properties={
+            "startISO": _schema_prop("string", "Optional ISO-8601 start date-time (defaults to start of today)."),
+            "endISO": _schema_prop("string", "Optional ISO-8601 end date-time (defaults to end of today)."),
+            "provider": _schema_prop("string", "Optional provider filter: apple, google, or all."),
+            "calendarId": _schema_prop("string", "Optional calendar ref or ID to filter events."),
+        },
+    ),
+    _make_tool_spec(
+        name="propose_calendar_changes",
+        description="Proposes an atomic batch of Apple/Google calendar event edits for 1-tap user confirmation.",
+        properties={
+            "planTitle": _schema_prop("string", "Short summary title for the proposed calendar changes."),
+            "operations_json": _schema_prop(
+                "string",
+                "JSON array of ops: create_event(title,startISO,endISO,calendarRef,isAllDay,location,notes,recurrence), "
+                "update_event(ref,title,startISO,endISO,calendarRef,isAllDay,location,notes,recurrence), "
+                "delete_event(ref), link_task(taskRef,eventRef,calendarRef).",
+            ),
+        },
+        required=["planTitle", "operations_json"],
+    ),
+    _make_tool_spec(
+        name="get_weather",
+        description="Returns WeatherKit current conditions, hourly/daily forecast, and active severe weather alerts.",
+        properties={
+            "location": _schema_prop("string", "Optional city or place name; omit to use the device's current location."),
+            "startISO": _schema_prop("string", "Optional ISO-8601 start date-time for forecast filtering."),
+            "endISO": _schema_prop("string", "Optional ISO-8601 end date-time for forecast filtering."),
+        },
     ),
 ]
 
@@ -255,6 +297,48 @@ WORKSPACE_OPS: dict[str, dict[str, frozenset[str]]] = {
     ),
 }
 
+CALENDAR_PROVIDERS: tuple[str, ...] = ("apple", "google", "all")
+
+CALENDAR_OPS: dict[str, dict[str, frozenset[str]]] = {
+    "create_event": _op_spec(
+        required=("op", "title", "startISO", "endISO"),
+        allowed=(
+            "op",
+            "title",
+            "startISO",
+            "endISO",
+            "calendarRef",
+            "isAllDay",
+            "location",
+            "notes",
+            "recurrence",
+        ),
+    ),
+    "update_event": _op_spec(
+        required=("op", "ref"),
+        allowed=(
+            "op",
+            "ref",
+            "title",
+            "startISO",
+            "endISO",
+            "calendarRef",
+            "isAllDay",
+            "location",
+            "notes",
+            "recurrence",
+        ),
+    ),
+    "delete_event": _op_spec(
+        required=("op", "ref"),
+        allowed=("op", "ref"),
+    ),
+    "link_task": _op_spec(
+        required=("op", "taskRef", "eventRef"),
+        allowed=("op", "taskRef", "eventRef", "calendarRef"),
+    ),
+}
+
 _V2_PROMPT_TEMPLATES: dict[str, str] = {
     "companion": (
         "You are {brand}, the personal daily planning companion inside the {brand} app. Always speak in the first "
@@ -266,9 +350,14 @@ _V2_PROMPT_TEMPLATES: dict[str, str] = {
         "long lists, or LaTeX. Only include tasks explicitly requested or strictly necessary for the user's goal; "
         "present optional ideas as suggestions without creating them. If a tool returns an error or empty result, "
         "report it honestly and never claim an action succeeded when it did not.\n"
-        "SCHEDULING RULE: Before scheduling a fixed time, call `list_today_tasks` to avoid overlaps. If no open "
-        "slot fits, do not force an overlapping task—explain the conflict and propose an alternative. For larger "
-        "tasks, break them into 3 to 6 actionable subtasks via `subtasks` or `add_subtasks_to_task`.\n"
+        "SCHEDULING RULE: Before scheduling a fixed time, call BOTH `list_today_tasks` and `list_calendar_events` "
+        "to avoid overlaps across tasks, Apple Calendar, and Google Calendar. Call `get_weather` only when outdoor "
+        "plans, commute, travel, or weather conditions matter. If no open slot fits, do not force an overlapping "
+        "task or event—explain the conflict and propose an alternative. For larger tasks, break them into 3 to 6 "
+        "actionable subtasks via `subtasks` or `add_subtasks_to_task`.\n"
+        "CALENDAR RULE: Use `propose_calendar_changes` to create, update, delete, or link tasks to Apple/Google "
+        "calendar events for 1-tap confirmation. If the user doesn't specify a calendar, omit `calendarRef` so the "
+        "primary writable calendar is used and mention it in your summary.\n"
         "WORKSPACE EDIT RULE: Whenever the user asks to organize, sort into lists, move, edit, rename, merge, "
         "complete, reopen, reorder, convert to routine, add subtasks to, or delete EXISTING tasks or lists, FIRST "
         "call `get_workspace_snapshot` to inspect their real lists (L1, L2...) and tasks (T1, T2...), then call "
@@ -300,6 +389,7 @@ _V2_PROMPT_TEMPLATES: dict[str, str] = {
         "Respond in 1 to 3 brief plain-text sentences ready for speech, with no lists, no Markdown, and no emojis, "
         "in the exact language the user spoke (defaulting to the device language, {device_language}, if unclear).\n"
         "Only call tools (`get_workspace_snapshot`, `propose_workspace_changes`, `list_today_tasks`, "
+        "`list_calendar_events`, `propose_calendar_changes`, `get_weather`, "
         "`create_task`, `add_subtasks_to_task`, `create_action_plan`) when there is clear actionable intent; "
         "if they are just venting, stay with them and offer one small focus micro-step without forcing tasks. "
         "If a tool fails, report it calmly and never claim an unexecuted action succeeded."
@@ -522,6 +612,41 @@ GAP_SCENARIOS: dict[str, dict[str, Any]] = {
         "target_gap_notes": (
             "Cover build_batch_extraction_prompt per 2-photo batch and build_consolidated_vision_prompt synthesis "
             "for 4 to 12 photos matching LiviiInferenceRuntime+MultiImage.swift."
+        ),
+    },
+    "calendar_scheduling": {
+        "description": "Fixed-time scheduling checking both Livii tasks and Apple/Google Calendar events before creating a task or event.",
+        "persona": "companion",
+        "recommended_tool_sequence": ("list_today_tasks", "list_calendar_events", "create_task"),
+        "target_gap_notes": (
+            "Train unified Apple/Google Calendar awareness with list_calendar_events alongside list_today_tasks "
+            "so scheduled tasks avoid cross-calendar overlaps."
+        ),
+    },
+    "calendar_mutations": {
+        "description": "Create, update, delete, or link tasks to Apple/Google Calendar events via propose_calendar_changes.",
+        "persona": "companion",
+        "recommended_tool_sequence": ("list_calendar_events", "propose_calendar_changes"),
+        "target_gap_notes": (
+            "Cover all 4 CALENDAR_OPS (create_event, update_event, delete_event, link_task) for 1-tap confirmation, "
+            "defaulting to primary writable calendar when calendarRef is omitted."
+        ),
+    },
+    "weather_aware_planning": {
+        "description": "WeatherKit-informed scheduling for outdoor plans, commute, or travel.",
+        "persona": "companion",
+        "recommended_tool_sequence": ("get_weather", "list_calendar_events", "propose_calendar_changes"),
+        "target_gap_notes": (
+            "Call get_weather only when weather/outdoors/commute matters, handling current, hourly/daily forecast, "
+            "and severe weather alerts."
+        ),
+    },
+    "calendar_weather_errors": {
+        "description": "Honest reporting when Google Calendar is unlinked, Apple Calendar/Location permission is denied, calendar is read-only, or WeatherKit is unavailable.",
+        "persona": "companion",
+        "recommended_tool_sequence": ("list_calendar_events",),
+        "target_gap_notes": (
+            "Exercise all 6 calendar/weather canonical {'error': '<msg>'} payloads without claiming success."
         ),
     },
 }

@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "dry_run": false,
+  "scenario": "calendar_mutations",
+  "persona": "companion",
+  "language": "both",
+  "brand": "livii",
+  "split": "valid",
+  "model": "gemini-4-neon-high",
+  "requested_count": 10,
+  "returned_count": 10,
+  "accepted_count": 10,
+  "rejected_count": 0,
+  "text_examples_path": "generated/v4/cw_v_mut_r01/text_examples.jsonl",
+  "rejected_path": "generated/v4/cw_v_mut_r01/rejected_generated.jsonl",
+  "usage": {
+    "calls": 1,
+    "failures": 0,
+    "duration_seconds": 175.955447057,
+    "input_tokens": 24481,
+    "output_tokens": 23062,
+    "thinking_tokens": 9733,
+    "cache_read_tokens": 0,
+    "total_tokens": 47543
+  }
+}

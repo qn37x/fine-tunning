@@ -1,0 +1,204 @@
+{
+  "model": "gemini-4-neon-high",
+  "completed": 24,
+  "total": 24,
+  "ok": 24,
+  "skipped": 0,
+  "failed": 0,
+  "rows": 242,
+  "elapsed_s": 1686.9,
+  "jobs": [
+    {
+      "name": "cw_t_sched_r01",
+      "scenario": "calendar_scheduling",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 329.7
+    },
+    {
+      "name": "cw_t_sched_r03",
+      "scenario": "calendar_scheduling",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 334.2
+    },
+    {
+      "name": "cw_t_sched_r02",
+      "scenario": "calendar_scheduling",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 344.1
+    },
+    {
+      "name": "cw_t_sched_r04",
+      "scenario": "calendar_scheduling",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 359.3
+    },
+    {
+      "name": "cw_t_mut_r01",
+      "scenario": "calendar_mutations",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 247.5
+    },
+    {
+      "name": "cw_t_mut_r03",
+      "scenario": "calendar_mutations",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 258.6
+    },
+    {
+      "name": "cw_t_mut_r04",
+      "scenario": "calendar_mutations",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 244.1
+    },
+    {
+      "name": "cw_t_mut_r02",
+      "scenario": "calendar_mutations",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 271.5
+    },
+    {
+      "name": "cw_t_weather_r01",
+      "scenario": "weather_aware_planning",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 306.1
+    },
+    {
+      "name": "cw_t_weather_r03",
+      "scenario": "weather_aware_planning",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 310.3
+    },
+    {
+      "name": "cw_t_weather_r02",
+      "scenario": "weather_aware_planning",
+      "split": "train",
+      "status": "ok",
+      "rows": 12,
+      "seconds": 317.7
+    },
+    {
+      "name": "cw_t_weather_r04",
+      "scenario": "weather_aware_planning",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 330.1
+    },
+    {
+      "name": "cw_t_err_r04",
+      "scenario": "calendar_weather_errors",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 192.8
+    },
+    {
+      "name": "cw_t_err_r03",
+      "scenario": "calendar_weather_errors",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 212.3
+    },
+    {
+      "name": "cw_t_err_r02",
+      "scenario": "calendar_weather_errors",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 239.5
+    },
+    {
+      "name": "cw_t_err_r01",
+      "scenario": "calendar_weather_errors",
+      "split": "train",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 274.2
+    },
+    {
+      "name": "cw_v_err_r01",
+      "scenario": "calendar_weather_errors",
+      "split": "valid",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 226.2
+    },
+    {
+      "name": "cw_v_mut_r01",
+      "scenario": "calendar_mutations",
+      "split": "valid",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 257.4
+    },
+    {
+      "name": "cw_v_sched_r01",
+      "scenario": "calendar_scheduling",
+      "split": "valid",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 283.3
+    },
+    {
+      "name": "cw_v_weather_r01",
+      "scenario": "weather_aware_planning",
+      "split": "valid",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 297.9
+    },
+    {
+      "name": "cw_o_mut_r01",
+      "scenario": "calendar_mutations",
+      "split": "test",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 266.0
+    },
+    {
+      "name": "cw_o_sched_r01",
+      "scenario": "calendar_scheduling",
+      "split": "test",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 277.2
+    },
+    {
+      "name": "cw_o_err_r01",
+      "scenario": "calendar_weather_errors",
+      "split": "test",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 218.7
+    },
+    {
+      "name": "cw_o_weather_r01",
+      "scenario": "weather_aware_planning",
+      "split": "test",
+      "status": "ok",
+      "rows": 10,
+      "seconds": 274.9
+    }
+  ]
+}

@@ -15,6 +15,8 @@ from typing import Any, Sequence
 from dataset_gen.agy_client import AgyClient, DEFAULT_MODEL
 from dataset_gen.contracts import (
     BATCH_VISION_SYSTEM_PROMPT,
+    CALENDAR_OPS,
+    CALENDAR_PROVIDERS,
     COLOR_PALETTE,
     GAP_SCENARIOS,
     MODEL_PROFILE,
@@ -497,6 +499,15 @@ def _format_workspace_ops_block() -> str:
     return "\n".join(lines)
 
 
+def _format_calendar_ops_block() -> str:
+    lines: list[str] = []
+    for op_name, spec in CALENDAR_OPS.items():
+        req = sorted(spec["required"])
+        allowed = sorted(spec["allowed"])
+        lines.append(f"- {op_name}: required={req}, allowed={allowed}")
+    return "\n".join(lines)
+
+
 def _validate_list_typed_fields(obj: dict[str, Any]) -> list[str]:
     """Ensure list-typed fields never contain bare str and image paths have no traversal."""
     errors: list[str] = []
@@ -588,11 +599,12 @@ def _build_contract_rules_block(brand: str, language: str) -> str:
         f"- Brand persona is {active_brand} (brand={brand!r}). NEVER mention {forbidden_brand} anywhere.\n"
         f"- {lang_rule}\n"
         f"- Every planTitle, task title, subtask, and final reply MUST match the user's exact language.\n\n"
-        f"6 TOOL SPECS & REQUIRED ARGS:\n{_format_tool_specs_block()}\n"
+        f"{len(TOOL_SPECS)} TOOL SPECS & REQUIRED ARGS:\n{_format_tool_specs_block()}\n"
         f"- Allowed pastel colorHex values: {list(COLOR_PALETTE)}\n"
-        f"- Allowed priorities: {list(VALID_PRIORITIES)}; sections: {list(VALID_SECTIONS)}; scopes: {list(VALID_SCOPES)}\n"
+        f"- Allowed priorities: {list(VALID_PRIORITIES)}; sections: {list(VALID_SECTIONS)}; scopes: {list(VALID_SCOPES)}; calendar providers: {list(CALENDAR_PROVIDERS)}\n"
         f"- Standard tool error strings: {error_examples}\n\n"
-        f"13 WORKSPACE OPS (for propose_workspace_changes.operations_json):\n{_format_workspace_ops_block()}\n\n"
+        f"{len(WORKSPACE_OPS)} WORKSPACE OPS (for propose_workspace_changes.operations_json):\n{_format_workspace_ops_block()}\n\n"
+        f"{len(CALENDAR_OPS)} CALENDAR OPS (for propose_calendar_changes.operations_json):\n{_format_calendar_ops_block()}\n\n"
         f"MESSAGE & ANTI-COLLISION RULES:\n"
         f"- Tool-calling assistant messages MUST omit the 'content' key completely and emit exactly 1 tool call.\n"
         f"- 'function.arguments' MUST be a JSON object dict; 'operations_json' and 'tasksJSON' MUST be JSON-encoded strings inside that dict.\n"

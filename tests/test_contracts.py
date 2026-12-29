@@ -52,10 +52,13 @@ class ToolSpecsTests(unittest.TestCase):
         "add_subtasks_to_task",
         "list_today_tasks",
         "create_action_plan",
+        "list_calendar_events",
+        "propose_calendar_changes",
+        "get_weather",
     ]
 
     def test_exact_six_tool_specs_and_no_returns_field(self) -> None:
-        self.assertEqual(len(TOOL_SPECS), 6)
+        self.assertEqual(len(TOOL_SPECS), 9)
         names = [spec["function"]["name"] for spec in TOOL_SPECS]
         self.assertEqual(names, self.EXPECTED_ORDER)
 
@@ -136,11 +139,26 @@ class ToolSpecsTests(unittest.TestCase):
         list_today = TOOL_SPECS_BY_NAME["list_today_tasks"]["function"]
         self.assertEqual(
             list_today["description"],
-            "Returns today's tasks and time blocks to prevent scheduling overlaps.",
+            "Returns today's tasks and time blocks (or a requested ISO date range) to prevent scheduling overlaps.",
         )
         list_today_params = list_today["parameters"]
-        self.assertEqual(list_today_params["properties"], {})
+        self.assertEqual(set(list_today_params["properties"].keys()), {"startISO", "endISO"})
         self.assertNotIn("required", list_today_params)
+
+        list_cal = TOOL_SPECS_BY_NAME["list_calendar_events"]["function"]
+        self.assertEqual(
+            set(list_cal["parameters"]["properties"].keys()),
+            {"startISO", "endISO", "provider", "calendarId"},
+        )
+        self.assertNotIn("required", list_cal["parameters"])
+
+        propose_cal = TOOL_SPECS_BY_NAME["propose_calendar_changes"]["function"]
+        self.assertEqual(set(propose_cal["parameters"]["properties"].keys()), {"planTitle", "operations_json"})
+        self.assertEqual(propose_cal["parameters"]["required"], ["planTitle", "operations_json"])
+
+        weather = TOOL_SPECS_BY_NAME["get_weather"]["function"]
+        self.assertEqual(set(weather["parameters"]["properties"].keys()), {"location", "startISO", "endISO"})
+        self.assertNotIn("required", weather["parameters"])
 
         action_plan = TOOL_SPECS_BY_NAME["create_action_plan"]["function"]
         self.assertEqual(
@@ -173,7 +191,16 @@ class ToolSpecsTests(unittest.TestCase):
         self.assertEqual(set(TOOL_ALLOWED_ARGS["add_subtasks_to_task"]), {"taskId", "steps"})
 
         self.assertEqual(set(TOOL_REQUIRED_ARGS["list_today_tasks"]), set())
-        self.assertEqual(set(TOOL_ALLOWED_ARGS["list_today_tasks"]), set())
+        self.assertEqual(set(TOOL_ALLOWED_ARGS["list_today_tasks"]), {"startISO", "endISO"})
+
+        self.assertEqual(set(TOOL_REQUIRED_ARGS["list_calendar_events"]), set())
+        self.assertEqual(set(TOOL_ALLOWED_ARGS["list_calendar_events"]), {"startISO", "endISO", "provider", "calendarId"})
+
+        self.assertEqual(set(TOOL_REQUIRED_ARGS["propose_calendar_changes"]), {"planTitle", "operations_json"})
+        self.assertEqual(set(TOOL_ALLOWED_ARGS["propose_calendar_changes"]), {"planTitle", "operations_json"})
+
+        self.assertEqual(set(TOOL_REQUIRED_ARGS["get_weather"]), set())
+        self.assertEqual(set(TOOL_ALLOWED_ARGS["get_weather"]), {"location", "startISO", "endISO"})
 
         self.assertEqual(set(TOOL_REQUIRED_ARGS["create_action_plan"]), {"planTitle", "tasksJSON"})
         self.assertEqual(set(TOOL_ALLOWED_ARGS["create_action_plan"]), {"planTitle", "tasksJSON"})
@@ -320,6 +347,12 @@ class ConstantsTests(unittest.TestCase):
                 "taskNotFound": "Livii couldn't find that task in your plan.",
                 "emptySteps": "Add at least one step so Livii can break this task down.",
                 "persistenceFailed": "Livii couldn't save your task changes right now. Please try again.",
+                "googleNotLinked": "Livii isn't connected to your Google Calendar yet.",
+                "calendarPermissionDenied": "Livii doesn't have permission to access your calendar right now.",
+                "locationPermissionDenied": "Livii needs location access to check local weather.",
+                "readOnlyCalendar": "That calendar is read-only, so Livii can't edit events there.",
+                "eventNotFound": "Livii couldn't find that calendar event.",
+                "weatherUnavailable": "Livii couldn't reach WeatherKit right now. Please try again.",
             },
             "neblii": {
                 "noActiveTaskStore": "Neblii couldn't connect to your task list right now.",
@@ -328,6 +361,12 @@ class ConstantsTests(unittest.TestCase):
                 "taskNotFound": "Neblii couldn't find that task in your plan.",
                 "emptySteps": "Add at least one step so Neblii can break this task down.",
                 "persistenceFailed": "Neblii couldn't save your task changes right now. Please try again.",
+                "googleNotLinked": "Neblii isn't connected to your Google Calendar yet.",
+                "calendarPermissionDenied": "Neblii doesn't have permission to access your calendar right now.",
+                "locationPermissionDenied": "Neblii needs location access to check local weather.",
+                "readOnlyCalendar": "That calendar is read-only, so Neblii can't edit events there.",
+                "eventNotFound": "Neblii couldn't find that calendar event.",
+                "weatherUnavailable": "Neblii couldn't reach WeatherKit right now. Please try again.",
             },
         }
         self.assertEqual(TOOL_ERROR_MESSAGES, expected)
@@ -363,18 +402,18 @@ class ConstantsTests(unittest.TestCase):
 
 class SystemPromptTests(unittest.TestCase):
     EXPECTED_SHA256 = {
-        ("neblii", "companion", "English"): "20352a94eb30865299a1b1b4814bf5df5a4c82c83407142e8925beb82aa67e09",
-        ("neblii", "companion", "Spanish"): "f8003a06805a757fb854e9e81352cb11a828255708b7d59ef1f8015b32d89963",
+        ("neblii", "companion", "English"): "8f11e69a5b5ab0f7fa83a3047841c81703b24a560333b7c3c1fb3ed7be8cfe8e",
+        ("neblii", "companion", "Spanish"): "a97432156f6fe3670ff957e5b69ac80eeff3d71750efcdecbc7a92c667bab3dd",
         ("neblii", "strategist", "English"): "5b7cf3e87815ed6a648e73b4140ae9748d557182771389052fc1b0a26255e69a",
         ("neblii", "strategist", "Spanish"): "bf903ab007d5c45130933b976480262f549a993e9ee59acca2c32921f2f89d33",
-        ("neblii", "warm", "English"): "2480f987e49b3f02387276bfd5f221909533c54e0956a3e70761a321127dcdd5",
-        ("neblii", "warm", "Spanish"): "01f583396e233b99bcbfd95298be64d6cd19197670b692d2788867c7957ed7aa",
-        ("livii", "companion", "English"): "d19ee421c2eca6b76f2b18ba85cd1cdc6a50da9e82ba942dc31d9bd97fd8928e",
-        ("livii", "companion", "Spanish"): "1abcf772faa017046343b89d45c0366e2bdac67996de07d22624a8fedfa7fcc1",
+        ("neblii", "warm", "English"): "2dcb08051a0c7cfd1d4950acef80944cac6ae5ddca25dc563d54b2bf68d56fd1",
+        ("neblii", "warm", "Spanish"): "967209c654da8211a317cc492e06dcf0c323dfb2aa2730cd9a102e972792bc59",
+        ("livii", "companion", "English"): "ba97616b981f567880113cf4c3a2973a9cc43944ea0631b1db7e0b8758bf22fb",
+        ("livii", "companion", "Spanish"): "9a3ef21a829a2586eaf23a44b1d3272b644761ab825cfb76c71c09d86cd33490",
         ("livii", "strategist", "English"): "50cf94c8afb4586bd99431811054969144cd27f2b503344af899327ab7371fd1",
         ("livii", "strategist", "Spanish"): "89b2e279c16ce6bcd504595351df3855a25ceec11b0143ec4c0dca9e20c9d7db",
-        ("livii", "warm", "English"): "d1fce95f408c7b031cd6889a29f8d66dc409cd68537bef56c995fee07923b03c",
-        ("livii", "warm", "Spanish"): "0cfc80322efdc6c9c033c68b01004862c667fbe074aab2a14381012b06f366ce",
+        ("livii", "warm", "English"): "2cf128af9ae79b6e44f14fb11bd81b462d7cb74bfc71e03dc802741d26d9841c",
+        ("livii", "warm", "Spanish"): "fd265c1aaad3987fb56321400f676fb55107fe049344f105c00557dda3090dbc",
         ("livii-strict", "companion", "English"): "9508d3390ab1018f758a1d7efa24b0058374ff20942c3ace7b23b8cc3ddd9f21",
         ("livii-strict", "companion", "Spanish"): "d7e7163e566bb101b77b5b0eb6ce35885c67601418dab32e0820a557e0cfc0d8",
         ("livii-strict", "strategist", "English"): "3165a31aa12b5f313095bd6fa909db4db1e8a70d7a61ae6d63500bdb477e4c5e",
@@ -405,12 +444,12 @@ class SystemPromptTests(unittest.TestCase):
         warm_en = get_system_prompt("warm", "English", brand="neblii")
         warm_es = get_system_prompt("warm", "Spanish", brand="neblii")
 
-        self.assertEqual(len(comp_en), 1705)
-        self.assertEqual(len(comp_es), 1705)
+        self.assertEqual(len(comp_en), 2162)
+        self.assertEqual(len(comp_es), 2162)
         self.assertEqual(len(strat_en), 1368)
         self.assertEqual(len(strat_es), 1368)
-        self.assertEqual(len(warm_en), 858)
-        self.assertEqual(len(warm_es), 858)
+        self.assertEqual(len(warm_en), 925)
+        self.assertEqual(len(warm_es), 925)
 
         self.assertIn("device language (English)", comp_en)
         self.assertIn("device language (Spanish)", comp_es)
@@ -568,6 +607,10 @@ class GapScenariosAndSchemaTests(unittest.TestCase):
         "media_single_photo",
         "media_multi_photo",
         "media_batched_map_reduce",
+        "calendar_scheduling",
+        "calendar_mutations",
+        "weather_aware_planning",
+        "calendar_weather_errors",
     }
 
     def test_gap_scenarios_cover_all_required_tags(self) -> None:
@@ -586,6 +629,10 @@ class GapScenariosAndSchemaTests(unittest.TestCase):
             "media_single_photo": ("companion", ("create_task",)),
             "media_multi_photo": ("companion", ("create_action_plan",)),
             "media_batched_map_reduce": ("companion", ("create_action_plan",)),
+            "calendar_scheduling": ("companion", ("list_today_tasks", "list_calendar_events", "create_task")),
+            "calendar_mutations": ("companion", ("list_calendar_events", "propose_calendar_changes")),
+            "weather_aware_planning": ("companion", ("get_weather", "list_calendar_events", "propose_calendar_changes")),
+            "calendar_weather_errors": ("companion", ("list_calendar_events",)),
         }
         for tag, meta in GAP_SCENARIOS.items():
             self.assertIsInstance(meta["description"], str)

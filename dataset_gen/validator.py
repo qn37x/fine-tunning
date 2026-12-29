@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from dataset_gen.contracts import (
+    CALENDAR_OPS,
+    CALENDAR_PROVIDERS,
     MODEL_PROFILE,
     TOOL_ALLOWED_ARGS,
     TOOL_REQUIRED_ARGS,
@@ -498,6 +500,45 @@ def _validate_operations_json(raw_value: Any, prefix: str, errors: list[str]) ->
             )
 
 
+def _validate_calendar_operations_json(raw_value: Any, prefix: str, errors: list[str]) -> None:
+    """Validate propose_calendar_changes.operations_json nested JSON string."""
+    if not isinstance(raw_value, str):
+        errors.append(f"{prefix}: operations_json must be a JSON-encoded string")
+        return
+    try:
+        decoded = json.loads(raw_value)
+    except json.JSONDecodeError as exc:
+        errors.append(f"{prefix}: operations_json is not valid JSON: {exc}")
+        return
+    if isinstance(decoded, str):
+        errors.append(f"{prefix}: operations_json must not be double-encoded")
+        return
+    if not isinstance(decoded, list) or len(decoded) == 0:
+        errors.append(f"{prefix}: operations_json must decode to a non-empty list of operations")
+        return
+
+    for idx, op_obj in enumerate(decoded):
+        if not isinstance(op_obj, dict):
+            errors.append(f"{prefix}: operations_json[{idx}] must be a dict")
+            continue
+        op_name = op_obj.get("op")
+        if not isinstance(op_name, str) or op_name not in CALENDAR_OPS:
+            errors.append(f"{prefix}: operations_json[{idx}].op {op_name!r} is invalid")
+            continue
+        spec = CALENDAR_OPS[op_name]
+        keys = set(op_obj.keys())
+        missing = spec["required"] - keys
+        if missing:
+            errors.append(
+                f"{prefix}: operations_json[{idx}] ({op_name}) missing required keys: {sorted(missing)}"
+            )
+        extra = keys - spec["allowed"]
+        if extra:
+            errors.append(
+                f"{prefix}: operations_json[{idx}] ({op_name}) unexpected keys: {sorted(extra)}"
+            )
+
+
 def _validate_tool_call(
     tc: Any,
     *,
@@ -555,6 +596,14 @@ def _validate_tool_call(
         _validate_tasks_json(args_dict["tasksJSON"], prefix, errors)
     elif name == "propose_workspace_changes" and "operations_json" in args_dict:
         _validate_operations_json(args_dict["operations_json"], prefix, errors)
+    elif name == "propose_calendar_changes" and "operations_json" in args_dict:
+        _validate_calendar_operations_json(args_dict["operations_json"], prefix, errors)
+    elif name == "list_calendar_events" and "provider" in args_dict:
+        provider = args_dict["provider"]
+        if not isinstance(provider, str) or provider not in CALENDAR_PROVIDERS:
+            errors.append(
+                f"{prefix} (list_calendar_events) provider {provider!r} must be one of {CALENDAR_PROVIDERS}"
+            )
 
     if isinstance(tc_id, str) and tc_id.strip():
         return (tc_id, name)
