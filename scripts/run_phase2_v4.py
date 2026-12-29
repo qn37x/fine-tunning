@@ -89,6 +89,7 @@ def _build_jobs(
     batch_size: int,
     timeout_seconds: float,
     max_retries: int,
+    backend: str = "auto",
 ) -> tuple[list[dict[str, Any]], list[str]]:
     jobs: list[dict[str, Any]] = []
     skipped: list[str] = []
@@ -109,6 +110,7 @@ def _build_jobs(
                 "--lang", lang,
                 "--brand", "livii",
                 "--model", model,
+                "--backend", backend,
                 "--split", split,
                 "--timeout-seconds", str(timeout_seconds),
                 "--max-retries", str(max_retries),
@@ -141,6 +143,7 @@ def _build_jobs(
             "--lang", "both",
             "--brand", "livii",
             "--model", model,
+            "--backend", backend,
             "--split", split,
             "--timeout-seconds", str(timeout_seconds),
             "--max-retries", str(max_retries),
@@ -177,6 +180,25 @@ def _run_job(job: dict[str, Any]) -> dict[str, Any]:
         "seconds": elapsed,
         "err": err_tail,
     }
+
+
+
+def _git_checkpoint_push(v4_dir: Path, label: str) -> None:
+    try:
+        subprocess.run(["git", "add", str(v4_dir)], check=True, capture_output=True, text=True)
+        diff = subprocess.run(["git", "diff", "--cached", "--quiet"])
+        if diff.returncode == 0:
+            return
+        subprocess.run(
+            ["git", "commit", "-m", f"data(v4): checkpoint {label}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(["git", "push", "origin", "main"], check=True, capture_output=True, text=True)
+        _log(f"[GIT]   pushed checkpoint: {label}")
+    except subprocess.CalledProcessError as exc:
+        _log(f"[GIT]   checkpoint push skipped/failed ({label}): {exc}")
 
 
 def _save_progress(path: Path, payload: dict[str, Any]) -> None:
@@ -219,6 +241,9 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=4, help="Number of parallel worker threads.")
     parser.add_argument("--timeout-seconds", type=float, default=360.0, help="Per-call agy CLI timeout in seconds.")
     parser.add_argument("--max-retries", type=int, default=2, help="Retries per agy CLI call.")
+    parser.add_argument("--backend", choices=["auto", "agy", "gemini-api"], default="auto", help="Generation backend (agy CLI on CachyOS or gemini-api via GEMINI_API_KEY).")
+    parser.add_argument("--auto-push", action="store_true", help="Automatically git add/commit/push progress checkpoints to origin main.")
+    parser.add_argument("--push-every", type=int, default=20, help="Commit and push every N completed jobs when --auto-push is enabled.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--use-sentence-transformers", action="store_true")
     args = parser.parse_args()
@@ -238,6 +263,7 @@ def main() -> int:
         batch_size=args.batch_size,
         timeout_seconds=args.timeout_seconds,
         max_retries=args.max_retries,
+        backend=args.backend,
     )
     total_target = sum(j["target_rows"] for j in jobs)
     _log(
@@ -297,6 +323,8 @@ def main() -> int:
                     f"[PROGRESS] {idx}/{len(jobs)} done | ok={ok_count} fail={fail_count} "
                     f"| rows={total_rows} | elapsed={elapsed}s"
                 )
+            if args.auto_push and args.push_every > 0 and idx % args.push_every == 0:
+                _git_checkpoint_push(v4_dir, f"{idx}/{len(jobs)} jobs ({total_rows} rows)")
 
     assemble_cmd = [sys.executable, "scripts/assemble_v4.py", "--v4-dir", str(v4_dir)]
     if args.use_sentence_transformers:
@@ -309,6 +337,8 @@ def main() -> int:
         report = json.loads(report_json.read_text(encoding="utf-8"))
         md = write_audit_markdown(v4_dir, report)
         _log(f"Wrote audit report: {md}")
+    if args.auto_push:
+        _git_checkpoint_push(v4_dir, f"final assembly ({total_rows} rows)")
     _log(f"Phase 2 finished: ok={ok_count}, failed={fail_count}, skipped={len(skipped)}, rows_generated={total_rows}")
     return 0 if fail_count == 0 else 1
 

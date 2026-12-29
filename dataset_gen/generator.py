@@ -615,7 +615,7 @@ def _build_contract_rules_block(brand: str, language: str) -> str:
         f"- DIVERSITY & QUALITY RULES (Qwen 3.5 2B/4B frontier bar):\n"
         f"  * Vary natural, idiomatic assistant replies—NEVER reuse canned openings like 'Revisé tu agenda y agendé...' or 'I checked today's schedule and placed...'.\n"
         f"  * NEVER leak user first-person state phrases into assistant replies (always use 'you/tu/te' when referring to the user).\n"
-        f"  * Distribute colorHex across ALL 7 palette hexes (especially #D6ECFF, #FBF6E2; NEVER use purple/lavender like #E8E2FF) and include realistic durations including 30 min.\n"
+        f"  * Distribute colorHex across ALL 7 palette hexes (especially #D6ECFF, #FBF6E2; NEVER use purple/lavender like #E8E2FF), vary durationMinutes realistically across 15, 20, 25, 40, 45, 50, 60, 75, 90, 120 (keep 30 min <= 15% of tasks), and in simulated list_calendar_events tool results use canonical keys `writable` (never `isWritable`) and refs `C1`, `C2`, `C3`.\n"
         f"  * For create_action_plan: cover 2-6 main tasks, 2-5 subtasks each, mix high/medium/low priorities in non-monotonic order.\n"
         f"  * For scheduledStartISO: ground dates explicitly against the CURRENT TIME line in system prompt across varied years (2025-2028), timezones (Z, -08:00, -07:00, -05:00, +01:00, +02:00), and non-round minutes (:05, :15, :30, :45).\n"
     )

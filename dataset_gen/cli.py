@@ -35,6 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gen_p.add_argument("--brand", choices=list(VALID_BRANDS), default="livii")
     gen_p.add_argument("--split", choices=["train", "valid", "test"], default="train")
     gen_p.add_argument("--model", default=DEFAULT_MODEL)
+    gen_p.add_argument("--backend", choices=["auto", "agy", "gemini-api"], default="auto")
     gen_p.add_argument("--output-dir", default="generated")
     gen_p.add_argument("--corpus-dir", default=".")
     gen_p.add_argument("--dry-run", action="store_true")
@@ -53,6 +54,7 @@ def _build_parser() -> argparse.ArgumentParser:
     med_p.add_argument("--brand", choices=list(VALID_BRANDS), default="livii")
     med_p.add_argument("--split", choices=["train", "valid", "test"], default="train")
     med_p.add_argument("--model", default=DEFAULT_MODEL)
+    med_p.add_argument("--backend", choices=["auto", "agy", "gemini-api"], default="auto")
     med_p.add_argument("--output-dir", default="generated")
     med_p.add_argument("--corpus-dir", default=".")
     med_p.add_argument("--dry-run", action="store_true")
@@ -125,6 +127,7 @@ def main(
                     effort=args.effort,
                     no_server=False,
                     timeout_seconds=args.timeout_seconds,
+                    **({"backend": args.backend} if getattr(args, "backend", "auto") != "auto" else {}),
                 )
             )
             report = generate_text_examples(
@@ -166,6 +169,7 @@ def main(
                     effort=args.effort,
                     no_server=False,
                     timeout_seconds=args.timeout_seconds,
+                    **({"backend": args.backend} if getattr(args, "backend", "auto") != "auto" else {}),
                 )
             )
             report = generate_media_examples(

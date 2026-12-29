@@ -152,3 +152,46 @@ class AssembleV4Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class V4ContractAndBackendTests(unittest.TestCase):
+    def test_b01_and_b02_pass_canonical_9tool_contract(self) -> None:
+        from dataset_gen.validator import validate_record
+
+        for rel in (
+            "generated/v4/b01_tool_error_recovery/text_examples.jsonl",
+            "generated/v4/b02_tool_self_recovery/text_examples.jsonl",
+        ):
+            path = Path(rel)
+            if not path.exists():
+                continue
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertGreater(len(rows), 0)
+            for idx, row in enumerate(rows):
+                rec = row.get("record", row)
+                res = validate_record(rec)
+                self.assertTrue(res.ok, f"{rel} row {idx} failed validation: {res.errors}")
+                self.assertEqual(res.errors, [])
+
+    def test_agy_client_gemini_api_backend_parses_json(self) -> None:
+        from unittest.mock import patch
+        from dataset_gen.agy_client import AgyClient
+
+        class _FakeHTTPResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self) -> bytes:
+                return json.dumps({
+                    "candidates": [{"content": {"parts": [{"text": "{\"ok\": true, \"records\": []}"}]}}],
+                    "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 8, "totalTokenCount": 20},
+                }).encode("utf-8")
+
+        client = AgyClient(model="gemini-2.5-pro", backend="gemini-api", api_key="test-key")
+        self.assertEqual(client.resolved_backend, "gemini-api")
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp()):
+            resp = client.generate_json("Return JSON")
+        self.assertEqual(resp.status, "SUCCESS")
+        self.assertEqual(resp.parsed_json, {"ok": True, "records": []})
+        self.assertEqual(resp.usage["total_tokens"], 20)

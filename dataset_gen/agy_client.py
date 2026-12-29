@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 import re
+import shutil
+import urllib.error
+import urllib.request
 import subprocess
 import tempfile
 import time
@@ -383,7 +387,13 @@ class AgyClient:
         disable_slash_commands: bool = True,
         default_add_dirs: Sequence[str | Path] = (),
         runner: Callable[[list[str], float], Any] | None = None,
+        backend: str = "auto",
+        api_key: str | None = None,
     ) -> None:
+        if backend not in ("auto", "agy", "gemini-api"):
+            raise ValueError(f"backend must be 'auto', 'agy', or 'gemini-api', got {backend!r}")
+        self.backend = backend
+        self.api_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
         self.agy_bin = _validate_non_empty_str(agy_bin, "agy_bin")
         self.model = _validate_non_empty_str(model, "model")
         if effort is not None:
@@ -405,6 +415,19 @@ class AgyClient:
     @property
     def _runner_timeout(self) -> float:
         return self.timeout_seconds + self.timeout_grace_seconds
+
+    @property
+    def resolved_backend(self) -> str:
+        if self.backend == "agy":
+            return "agy"
+        if self.backend == "gemini-api":
+            return "gemini-api"
+        # auto: prefer local agy CLI when available, otherwise use Gemini API if GEMINI_API_KEY is present
+        if shutil.which(self.agy_bin) is not None or self.runner is not _default_runner:
+            return "agy"
+        if self.api_key:
+            return "gemini-api"
+        return "agy"
 
     def generate_json(
         self,
@@ -516,10 +539,14 @@ class AgyClient:
             timeout_seconds=self.timeout_seconds,
         )
 
+        use_gemini_api = self.resolved_backend == "gemini-api"
         last_error: AgyClientError | None = None
         for _ in range(max_retries + 1):
             try:
-                response = self._invoke_once(cmd, expect_json=expect_json)
+                if use_gemini_api:
+                    response = self._invoke_gemini_api_once(prompt, expect_json=expect_json)
+                else:
+                    response = self._invoke_once(cmd, expect_json=expect_json)
             except _AttemptFailure as exc:
                 self.usage.add_failure(exc.usage, exc.duration_seconds)
                 last_error = exc
@@ -658,4 +685,93 @@ class AgyClient:
             num_turns=num_turns,
             usage=usage,
             raw_envelope=envelope,
+        )
+
+    def _invoke_gemini_api_once(self, prompt: str, *, expect_json: bool) -> AgyResponse:
+        if not self.api_key:
+            raise _AttemptFailure(
+                "GEMINI_API_KEY is required when using backend='gemini-api'",
+                retryable=False,
+            )
+        started = time.monotonic()
+        model_id = self.model
+        if model_id.startswith("models/"):
+            model_id = model_id[len("models/"):]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+        gen_cfg: dict[str, Any] = {"temperature": 0.7}
+        if expect_json:
+            gen_cfg["responseMimeType"] = "application/json"
+        body = json.dumps(
+            {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+                "User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            elapsed = max(0.0, time.monotonic() - started)
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            retryable = exc.code in (429, 500, 502, 503, 504)
+            raise _AttemptFailure(
+                f"Gemini API HTTP {exc.code}: {detail}",
+                retryable=retryable,
+                duration_seconds=elapsed,
+            ) from exc
+        except Exception as exc:
+            elapsed = max(0.0, time.monotonic() - started)
+            raise _AttemptFailure(
+                f"Gemini API request failed: {exc}",
+                retryable=True,
+                duration_seconds=elapsed,
+            ) from exc
+        elapsed = max(0.0, time.monotonic() - started)
+
+        try:
+            payload = _strict_json_loads(raw, error_prefix="Invalid JSON from Gemini API")
+        except AgyClientError as exc:
+            raise _AttemptFailure(str(exc), duration_seconds=elapsed) from exc
+
+        candidates = payload.get("candidates") or []
+        parts = (((candidates[0].get("content") or {}).get("parts")) if candidates else None) or []
+        text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+        if not text.strip():
+            raise _AttemptFailure(
+                f"Empty candidate text from Gemini API: {_snippet(raw)}",
+                duration_seconds=elapsed,
+            )
+
+        meta = payload.get("usageMetadata") or {}
+        usage = {
+            "input_tokens": int(meta.get("promptTokenCount") or 0),
+            "output_tokens": int(meta.get("candidatesTokenCount") or 0),
+            "thinking_tokens": int(meta.get("thoughtsTokenCount") or 0),
+            "cache_read_tokens": int(meta.get("cachedContentTokenCount") or 0),
+            "total_tokens": int(meta.get("totalTokenCount") or 0),
+        }
+        try:
+            parsed_json = extract_json_payload(text) if expect_json else None
+        except AgyClientError as exc:
+            raise _AttemptFailure(str(exc), usage=usage, duration_seconds=elapsed) from exc
+
+        return AgyResponse(
+            status="SUCCESS",
+            text=text,
+            parsed_json=parsed_json,
+            conversation_id="",
+            duration_seconds=elapsed,
+            num_turns=1,
+            usage=usage,
+            raw_envelope=payload,
         )
