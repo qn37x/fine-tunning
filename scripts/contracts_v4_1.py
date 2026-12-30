@@ -1,7 +1,8 @@
 """Frozen v4.1 compact contracts for Livii / Qwen3.5-2B & 4B on-device LoRA.
 
-Reduces fixed prefill boilerplate by ~42-45% while preserving 100% of
-Swift/Orbitoa tool names, parameter names, types, required fields, and rules.
+Reduces fixed prefill boilerplate while preserving 100% of Swift/Orbitoa tool
+names, parameter names, nested operation signatures, types, required fields,
+canonical tool-response schemas, and behavioral rules.
 """
 
 from __future__ import annotations
@@ -37,8 +38,12 @@ TOOL_SPECS_V4_1: list[dict[str, Any]] = [
             "planTitle": _p("string", "Short change title."),
             "operations_json": _p(
                 "string",
-                "JSON ops: create_list,update_list,delete_list,move_task,update_task,add_subtasks,"
-                "complete_task,reopen_task,merge_tasks,delete_task,reorder_tasks,convert_to_routine,create_task.",
+                "JSON array of ops: create_list(tempId,name,emoji?,category?), "
+                "update_list(ref,name?,isPinned?), delete_list(ref,targetListRef?), "
+                "move_task(ref,targetListRef), update_task(ref,title?,priority?,durationMinutes?,section?), "
+                "add_subtasks(ref,steps), complete_task(ref), reopen_task(ref), "
+                "merge_tasks(ref,secondaryRefs,title?), delete_task(ref), reorder_tasks(secondaryRefs), "
+                "convert_to_routine(ref,title?,steps?), create_task(title,targetListRef?,priority?,durationMinutes?,subtasks?).",
             ),
         },
         ["planTitle", "operations_json"],
@@ -99,7 +104,9 @@ TOOL_SPECS_V4_1: list[dict[str, Any]] = [
             "planTitle": _p("string", "Short change title."),
             "operations_json": _p(
                 "string",
-                "JSON ops: create_event,update_event,delete_event,link_task.",
+                "JSON array of ops: create_event(title,startISO,endISO,calendarRef?,isAllDay?,location?,notes?,recurrence?), "
+                "update_event(ref,title?,startISO?,endISO?,calendarRef?,isAllDay?,location?,notes?,recurrence?), "
+                "delete_event(ref), link_task(taskRef,eventRef,calendarRef?).",
             ),
         },
         ["planTitle", "operations_json"],
@@ -172,6 +179,18 @@ CANONICAL_TOOL_RESPONSES: dict[str, set[frozenset[str]]] = {
     "get_weather": {
         frozenset({"location", "alerts", "hourly"}),
         frozenset({"location", "alerts", "daily"}),
+    },
+}
+
+# Single canonical nested item schemas inside list_today_tasks.tasks and get_workspace_snapshot.tasks
+CANONICAL_TASK_ITEM_SCHEMAS: dict[str, set[frozenset[str]]] = {
+    "list_today_tasks": {
+        frozenset({"ref", "title", "durationMinutes", "sectionRaw", "isCompleted"}),
+        frozenset({"ref", "title", "scheduledStartISO", "durationMinutes", "sectionRaw", "isCompleted"}),
+    },
+    "get_workspace_snapshot": {
+        frozenset({"ref", "title", "listRef", "durationMinutes", "sectionRaw", "isCompleted"}),
+        frozenset({"ref", "title", "durationMinutes", "sectionRaw", "isCompleted"}),
     },
 }
 
