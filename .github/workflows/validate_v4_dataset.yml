@@ -27,7 +27,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install validation dependencies
-        run: pip install --no-cache-dir pyarrow pillow numpy
+        run: pip install --no-cache-dir pyarrow pillow numpy pyyaml jinja2
 
       - name: Run dataset_gen unit tests
         run: python3 -m unittest discover -s tests -v
