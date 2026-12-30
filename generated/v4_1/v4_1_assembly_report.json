@@ -5,16 +5,16 @@
     "repaired_scheduling_checks": 155,
     "fixed_omitted_calRef_replies": 74,
     "trimmed_gt3_sentence_replies": 0,
-    "total_rows": 913,
+    "total_rows": 1251,
     "canonicalized_tool_responses": 1315,
     "removed_duplicate_user_images": 16,
     "normalized_str_args_to_dict": 786,
     "fixed_snapshot_id_to_ref": 17
   },
   "stage1_text_counts": {
-    "train": 506,
-    "valid": 113,
-    "test_ood": 113
+    "train": 780,
+    "valid": 145,
+    "test_ood": 145
   },
   "stage2_vlm_counts": {
     "train": 80,
@@ -23,9 +23,9 @@
   },
   "images_copied": 150,
   "token_reduction": {
-    "text_avg_before": 2369.0,
-    "text_avg_after": 1914.4,
-    "text_p95_after": 2393.2,
+    "text_avg_before": 2176.4,
+    "text_avg_after": 1865.4,
+    "text_p95_after": 2316.8,
     "vlm_avg_before": 1976.7,
     "vlm_avg_after": 1778.9,
     "tool_specs_chars_after": 4281
