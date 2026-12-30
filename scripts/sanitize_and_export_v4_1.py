@@ -131,42 +131,6 @@ def _norm_split(meta: dict[str, Any]) -> str:
     return "train"
 
 
-
-ES_MONTHS = {
-    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
-    "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
-}
-ES_TIME_LINE_RE = re.compile(
-    r"CURRENT TIME:\s*[A-Za-záéíóúñÁÉÍÓÚÑ]+,\s*(\d{1,2})\s+de\s+([A-Za-záéíóúñÁÉÍÓÚÑ]+)\s+de\s+(\d{4})\s+a\s+las\s+(\d{1,2}):(\d{2})\s*(AM|PM)?\s*(?:\(([^)]+)\))?",
-    re.I,
-)
-
-
-def _normalize_current_time_line(line: str) -> str:
-    m = ES_TIME_LINE_RE.search(line)
-    if not m:
-        return line
-    day_i = int(m.group(1))
-    mon_i = ES_MONTHS.get(m.group(2).lower())
-    if not mon_i:
-        return line
-    year_i = int(m.group(3))
-    hr_i = int(m.group(4))
-    min_i = int(m.group(5))
-    ampm = (m.group(6) or "").upper()
-    if ampm == "PM" and hr_i < 12:
-        hr_i += 12
-    elif ampm == "AM" and hr_i == 12:
-        hr_i = 0
-    tz_label = m.group(7) or "America/Mexico_City"
-    dt = datetime(year_i, mon_i, day_i, hr_i, min_i)
-    wd = WEEKDAYS_EN[dt.weekday()]
-    mon = MONTHS_EN[dt.month]
-    hr12 = dt.hour % 12 or 12
-    ap = "AM" if dt.hour < 12 else "PM"
-    return f"CURRENT TIME: {wd}, {mon} {dt.day}, {dt.year} at {hr12}:{dt.minute:02d} {ap} ({tz_label})"
-
-
 def _format_current_time_line(dt: datetime, tz_str: str) -> str:
     wd = WEEKDAYS_EN[dt.weekday()]
     mon = MONTHS_EN[dt.month]
@@ -176,10 +140,55 @@ def _format_current_time_line(dt: datetime, tz_str: str) -> str:
     return f"CURRENT TIME: {wd}, {mon} {dt.day}, {dt.year} at {hr12}:{dt.minute:02d} {ampm} ({tz_label})"
 
 
+_EN_SYS_DATE_RE = re.compile(
+    r"CURRENT TIME:\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+"
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}"
+)
+_ES_MONTHS = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+}
+_ES_TIME_LINE_RE = re.compile(
+    r"CURRENT TIME:\s*[A-Za-záéíóúñ]+,\s+(\d{1,2})\s+de\s+([A-Za-z]+)\s+de\s+(\d{4})"
+    r"(?:\s+a\s+las\s+(\d{1,2}):(\d{2})\s*(AM|PM))?(?:\s*\(([^)]+)\))?",
+    re.I,
+)
+
+
+def _normalize_es_time_line(raw_line: str) -> tuple[str, str, str] | None:
+    m = _ES_TIME_LINE_RE.search(raw_line)
+    if not m:
+        return None
+    day_s, mon_es, yr_s, hr_s, mn_s, ampm, tz_lbl = m.groups()
+    mon_num = _ES_MONTHS.get(mon_es.lower())
+    if not mon_num:
+        return None
+    hr = int(hr_s) if hr_s else 9
+    mn = int(mn_s) if mn_s else 0
+    if ampm:
+        if ampm.upper() == "PM" and hr != 12:
+            hr += 12
+        elif ampm.upper() == "AM" and hr == 12:
+            hr = 0
+    dt = datetime(int(yr_s), mon_num, int(day_s), hr, mn)
+    tz_s = "-06:00"
+    if tz_lbl:
+        for k, v in TZ_NAMES.items():
+            if v.lower() == tz_lbl.strip().lower():
+                tz_s = k
+                break
+    return _format_current_time_line(dt, tz_s), dt.strftime("%Y-%m-%d"), tz_s
+
+
 def _infer_current_time_line(rec: dict[str, Any], row_idx: int) -> tuple[str, str, str]:
     """Return (CURRENT TIME line, date_str YYYY-MM-DD, tz_str) grounded in row data."""
     sys_txt = rec["messages"][0].get("content", "")
     m_line = SYS_TIME_LINE_RE.search(sys_txt)
+    valid_en_line = m_line.group(1).strip() if (m_line and _EN_SYS_DATE_RE.search(m_line.group(1))) else None
+    if not valid_en_line and m_line:
+        es_parsed = _normalize_es_time_line(m_line.group(1))
+        if es_parsed:
+            return es_parsed
     blob = json.dumps(rec["messages"][1:], ensure_ascii=False)
     iso_matches = ISO_DT_RE.findall(blob)
 
@@ -187,17 +196,17 @@ def _infer_current_time_line(rec: dict[str, Any], row_idx: int) -> tuple[str, st
     if ct_m:
         d_s, t_s, tz_s = ct_m.groups()
         dt = datetime.strptime(f"{d_s} {t_s}", "%Y-%m-%d %H:%M:%S")
-        return (_normalize_current_time_line(m_line.group(1).strip()) if m_line else _format_current_time_line(dt, tz_s)), d_s, tz_s
+        return (valid_en_line or _format_current_time_line(dt, tz_s)), d_s, tz_s
 
     if iso_matches:
         d_s, t_s, tz_s = sorted(iso_matches)[0]
         dt = datetime.strptime(f"{d_s} 08:15:00", "%Y-%m-%d %H:%M:%S")
-        return (_normalize_current_time_line(m_line.group(1).strip()) if m_line else _format_current_time_line(dt, tz_s)), d_s, tz_s
+        return (valid_en_line or _format_current_time_line(dt, tz_s)), d_s, tz_s
 
     base = datetime(2026, 2, 3, 9, 15) + timedelta(days=(row_idx * 7) % 240, hours=(row_idx % 8))
     tz_list = ("-06:00", "-05:00", "-08:00", "+01:00", "-07:00")
     tz_s = tz_list[row_idx % len(tz_list)]
-    line = _normalize_current_time_line(m_line.group(1).strip()) if m_line else _format_current_time_line(base, tz_s)
+    line = valid_en_line or _format_current_time_line(base, tz_s)
     return line, base.strftime("%Y-%m-%d"), tz_s
 
 

@@ -17,6 +17,24 @@ on:
         required: true
         default: "v4"
         type: string
+      q_group_size:
+        description: "MLX 4-bit quantization group size (64 default; 32 for tighter precision)"
+        required: true
+        default: "64"
+        type: choice
+        options:
+          - "64"
+          - "32"
+      eval_dataset:
+        description: "OOD JSONL dataset for greedy 4-bit MLX vs BF16 parity gate"
+        required: true
+        default: "generated/v4_1/exports/stage1_text_test_ood_mlx.jsonl"
+        type: string
+      bf16_benchmark_json:
+        description: "Optional JSON with BF16 baseline metrics (schema_pct, first_tool_pct, nested_json_pct); auto-loads bf16_benchmark_ood.json from merged HF repo if empty"
+        required: false
+        default: ""
+        type: string
       upload_r2:
         description: "Upload 4-bit MLX tarballs + SHA-256 manifest to Cloudflare R2"
         required: false
@@ -35,6 +53,9 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_OWNER: qn37x
       VERSION_TAG: ${{ inputs.version_tag }}
+      Q_GROUP_SIZE: ${{ inputs.q_group_size }}
+      EVAL_DATASET: ${{ inputs.eval_dataset }}
+      BF16_BENCHMARK_JSON: ${{ inputs.bf16_benchmark_json }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,7 +77,7 @@ jobs:
             exit 1
           fi
 
-      - name: Convert merged model(s) to 4-bit MLX and generate SHA-256 manifest
+      - name: Convert merged model(s) to 4-bit MLX, run OOD parity gate, and upload
         run: |
           set -euo pipefail
           export HF_HUB_ENABLE_HF_TRANSFER=1
@@ -67,21 +88,36 @@ jobs:
             SIZES="${{ inputs.model_size }}"
           fi
 
-          mkdir -p dist_mlx
+          mkdir -p dist_mlx parity_reports
 
           for SIZE in ${SIZES}; do
             SRC_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-merged"
             DST_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
             OUT_DIR="dist_mlx/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
+            REPORT_PATH="parity_reports/mlx_4bit_parity_${SIZE}_${VERSION_TAG}_g${Q_GROUP_SIZE}.json"
 
-            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX VLM) ==="
+            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}) ==="
             rm -rf "${OUT_DIR}"
             python3 -m mlx_vlm convert \
               --hf-path "${SRC_REPO}" \
               --mlx-path "${OUT_DIR}" \
               -q \
               --q-bits 4 \
-              --q-group-size 64
+              --q-group-size "${Q_GROUP_SIZE}"
+
+            echo "=== Running greedy 4-bit MLX OOD parity gate on ${EVAL_DATASET} ==="
+            python3 scripts/eval_mlx_4bit_parity.py \
+              --mlx-model-path "${OUT_DIR}" \
+              --eval-jsonl "${EVAL_DATASET}" \
+              --model-size "${SIZE}" \
+              --bf16-baseline-json "${BF16_BENCHMARK_JSON}" \
+              --hf-baseline-repo "${SRC_REPO}" \
+              --max-drop-schema-pp 1.5 \
+              --max-drop-first-tool-pp 2.0 \
+              --max-drop-nested-json-pp 2.5 \
+              --report-out "${REPORT_PATH}"
+
+            cp "${REPORT_PATH}" "${OUT_DIR}/mlx_4bit_parity_report.json"
 
             python3 - << PY
           import hashlib, json
@@ -105,7 +141,7 @@ jobs:
           manifest = {
               "model_id": "${DST_REPO}",
               "source_merged_repo": "${SRC_REPO}",
-              "quantization": {"format": "mlx", "bits": 4},
+              "quantization": {"format": "mlx", "bits": 4, "group_size": int("${Q_GROUP_SIZE}")},
               "generated_at_utc": datetime.now(timezone.utc).isoformat(),
               "total_bytes": sum(f["bytes"] for f in files),
               "files": files,
@@ -125,11 +161,19 @@ jobs:
               folder_path="${OUT_DIR}",
               repo_id="${DST_REPO}",
               repo_type="model",
-              commit_message="Upload 4-bit MLX package + SHA-256 manifest (${VERSION_TAG})",
+              commit_message="Upload 4-bit MLX package (g${Q_GROUP_SIZE}) + parity report + SHA-256 manifest (${VERSION_TAG})",
           )
           print("Uploaded to Hugging Face:", "${DST_REPO}")
           PY
           done
+
+      - name: Upload MLX 4-bit parity reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlx-4bit-parity-reports-${{ inputs.version_tag }}-g${{ inputs.q_group_size }}
+          path: parity_reports/*.json
+          if-no-files-found: ignore
 
       - name: Upload 4-bit MLX bundles to Cloudflare R2 (optional)
         if: ${{ inputs.upload_r2 }}
