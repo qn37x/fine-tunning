@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "description": "Manifest for ingesting real iPhone photos (HEIC/JPG/PNG/WEBP) from raw_photos/ into generated/v4/b30_real_iphone_vlm/media_examples.jsonl with exact 1024px direct / 512px batch (JPEG 0.82) parity.",
+  "categories": [
+    "receipt_angled_glare",
+    "postit_low_light",
+    "handwritten_calendar",
+    "illegible_512px_honest"
+  ],
+  "example_entries": [
+    {
+      "synthetic_id": "V4-B30-REAL-01",
+      "raw_photo": "IMG_0001.HEIC",
+      "image_filename": "real_receipt_01_es.jpg",
+      "target_split": "test_ood",
+      "language": "es-MX",
+      "modality": "vlm_direct",
+      "category": "receipt_angled_glare",
+      "behavior_tag": "real_iphone_receipt_angled_glare_es",
+      "anchor_date": "2026-07-15",
+      "user_prompt": "Agenda la entrega de este recibo que tomé con el iPhone.",
+      "action": "schedule_event",
+      "event": {
+        "planTitle": "Entrega tintorería",
+        "title": "Recoger ropa tintorería",
+        "startISO": "2026-07-17T17:00:00-06:00",
+        "endISO": "2026-07-17T17:30:00-06:00",
+        "location": "Tintorería",
+        "primary_calendar": "Personal",
+        "provider": "apple"
+      },
+      "assistant_reply": "El viernes 17 de julio a las 17:00 está libre; preparé el evento para recoger tu ropa en tu calendario Personal. Confirma abajo."
+    },
+    {
+      "synthetic_id": "V4-B30-REAL-02",
+      "raw_photo": "IMG_0002.HEIC",
+      "image_filename": "real_illegible_512_02_es.jpg",
+      "target_split": "test_ood",
+      "language": "es-MX",
+      "modality": "vlm_map_reduce_batch",
+      "category": "illegible_512px_honest",
+      "behavior_tag": "real_iphone_illegible_512px_honest_es",
+      "anchor_date": "2026-07-15",
+      "user_prompt": "Batch 1 of 2 (1 photo(s)).\nUser request: Saca la hora exacta de este recibo.\nList concise, factual bullet points of every relevant object, area, visible text, or needed action you observe in these photos. Use the same language as the user request. No preamble.",
+      "action": "abstain_illegible",
+      "assistant_reply": "- La foto 1 muestra un recibo con reflejo y texto pequeño borroso.\n- La fecha y hora exacta son ilegibles a 512px; conviene pedir confirmación al usuario sin inventar horarios."
+    }
+  ],
+  "entries": []
+}
