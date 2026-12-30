@@ -2,32 +2,32 @@
   "stats": {
     "injected_current_time": 272,
     "fixed_ungrounded_ws_refs": 2,
-    "repaired_scheduling_checks": 117,
-    "fixed_omitted_calRef_replies": 59,
+    "repaired_scheduling_checks": 130,
+    "fixed_omitted_calRef_replies": 58,
     "trimmed_gt3_sentence_replies": 0,
-    "total_rows": 677,
-    "canonicalized_tool_responses": 979,
+    "total_rows": 1067,
+    "canonicalized_tool_responses": 1277,
     "removed_duplicate_user_images": 16,
-    "normalized_str_args_to_dict": 469,
+    "normalized_str_args_to_dict": 786,
     "fixed_snapshot_id_to_ref": 17
   },
   "stage1_text_counts": {
-    "train": 410,
-    "valid": 89,
-    "test_ood": 89
+    "train": 506,
+    "valid": 113,
+    "test_ood": 323
   },
   "stage2_vlm_counts": {
-    "train": 48,
-    "valid": 22,
-    "test_ood": 19
+    "train": 72,
+    "valid": 30,
+    "test_ood": 23
   },
-  "images_copied": 70,
+  "images_copied": 94,
   "token_reduction": {
-    "text_avg_before": 2380.8,
-    "text_avg_after": 1936.8,
-    "text_p95_after": 2417.1,
-    "vlm_avg_before": 2187.2,
-    "vlm_avg_after": 1887.9,
+    "text_avg_before": 2230.3,
+    "text_avg_after": 1876.8,
+    "text_p95_after": 2343.7,
+    "vlm_avg_before": 2161.5,
+    "vlm_avg_after": 1837.0,
     "tool_specs_chars_after": 4281
   }
 }

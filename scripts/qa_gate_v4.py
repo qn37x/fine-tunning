@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,75 @@ def _jaccard(a: set[Any], b: set[Any]) -> float:
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)
+
+
+TFIDF_TOKEN_RE = re.compile(r"(?u)\b\w\w+\b")
+
+
+def _tfidf_ngrams_1_2(text: str) -> Counter[str]:
+    toks = TFIDF_TOKEN_RE.findall(text.lower())
+    counts: Counter[str] = Counter(toks)
+    for i in range(len(toks) - 1):
+        counts[f"{toks[i]} {toks[i + 1]}"] += 1
+    return counts
+
+
+def _find_tfidf_semantic_leaks(
+    split_records: list[tuple[str, str, int, str, set[Any]]],
+    threshold: float = 0.40,
+) -> list[tuple[str, int, list[str]]]:
+    """Check TF-IDF (ngram_range=(1,2)) cosine similarity between train and valid/test_ood."""
+    docs: list[tuple[str, str, int, Counter[str]]] = []
+    df: Counter[str] = Counter()
+    for sp, fp, ln, ut, _ in split_records:
+        if not ut or ut.startswith("Batch "):
+            continue
+        tf = _tfidf_ngrams_1_2(ut)
+        if not tf:
+            continue
+        docs.append((sp, fp, ln, tf))
+        for term in tf:
+            df[term] += 1
+
+    n_docs = len(docs)
+    if n_docs == 0:
+        return []
+
+    idf = {term: math.log((1.0 + n_docs) / (1.0 + freq)) + 1.0 for term, freq in df.items()}
+
+    train_meta: list[tuple[str, int]] = []
+    inverted_train: dict[str, list[tuple[int, float]]] = defaultdict(list)
+    eval_vecs: list[tuple[str, str, int, dict[str, float]]] = []
+
+    for sp, fp, ln, tf in docs:
+        weights = {term: cnt * idf[term] for term, cnt in tf.items()}
+        norm = math.sqrt(sum(w * w for w in weights.values()))
+        if norm == 0.0:
+            continue
+        vec = {term: w / norm for term, w in weights.items()}
+        if sp == "train":
+            t_idx = len(train_meta)
+            train_meta.append((fp, ln))
+            for term, val in vec.items():
+                inverted_train[term].append((t_idx, val))
+        elif sp in ("valid", "test_ood"):
+            eval_vecs.append((sp, fp, ln, vec))
+
+    leaks: list[tuple[str, int, list[str]]] = []
+    for sp, fp, ln, vec in eval_vecs:
+        scores: dict[int, float] = defaultdict(float)
+        for term, val in vec.items():
+            postings = inverted_train.get(term)
+            if postings:
+                for t_idx, t_val in postings:
+                    scores[t_idx] += val * t_val
+        if not scores:
+            continue
+        best_idx, best_sim = max(scores.items(), key=lambda kv: kv[1])
+        if best_sim >= threshold:
+            tr_fp, tr_ln = train_meta[best_idx]
+            leaks.append((fp, ln, [f"semantic_tfidf_leak:cos={best_sim:.3f}:{tr_fp}:{tr_ln}(train)"]))
+    return leaks
 
 
 def check_v4_1_record(
@@ -272,7 +342,8 @@ def main() -> int:
     parser.add_argument("paths", nargs="+", help="JSONL files or directories to validate.")
     parser.add_argument("--exports", action="store_true", help="Validate as MLX exports (str args, PyArrow check).")
     parser.add_argument("--media-root", type=Path, default=None, help="Root directory for resolving image paths.")
-    parser.add_argument("--check-leakage", action="store_true", help="Run cross-split exact + 3-gram Jaccard check.")
+    parser.add_argument("--check-leakage", action="store_true", help="Run cross-split exact + 3-gram Jaccard + TF-IDF cosine check.")
+    parser.add_argument("--tfidf-threshold", type=float, default=0.40, help="TF-IDF (1,2)-gram cosine threshold between train and valid/test_ood.")
     args = parser.parse_args()
 
     files: list[Path] = []
@@ -333,6 +404,7 @@ def main() -> int:
                 sim = _jaccard(ng1, ng2)
                 if sim >= 0.45:
                     failures.append((f1, l1, [f"cross_split_leak:sim={sim:.2f}:{f2}:{l2}"]))
+        failures.extend(_find_tfidf_semantic_leaks(split_records, threshold=args.tfidf_threshold))
 
     print(f"v4.1 QA Gate checked {total_rows} rows across {len(files)} file(s): {len(failures)} failure(s).")
     if openers:
