@@ -16,7 +16,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from contracts_v4_1 import CANONICAL_TOOL_RESPONSES  # noqa: E402
+from contracts_v4_1 import CANONICAL_TASK_ITEM_SCHEMAS, CANONICAL_TOOL_RESPONSES  # noqa: E402
 
 ALLOWED_SPLITS = {"train", "valid", "test_ood"}
 ALLOWED_LANGS = {"en-US", "es-MX"}
@@ -47,6 +47,14 @@ def _extract_final_assistant(rec: dict[str, Any]) -> str:
             if isinstance(c, str):
                 return c.strip()
     return ""
+
+
+def _count_sentences_safe(text: str) -> int:
+    if not text.strip():
+        return 0
+    protected = re.sub(r"(\d)\.(\d)", r"\1<DOT>\2", text)
+    protected = re.sub(r"\b([ap])\.\s*m\.", r"\1<DOT>m<DOT>", protected, flags=re.I)
+    return len([p for p in re.split(r"(?<=[.!?])\s+", protected.strip()) if p.strip()])
 
 
 def _ngrams(text: str, n: int = 3) -> set[tuple[str, ...] | str]:
@@ -116,6 +124,8 @@ def check_v4_1_record(
     turn_tools: list[str] = []
     pending_ids: list[str] = []
     ws_refs: set[str] = set()
+    primary_cal_name: str | None = None
+    omitted_cal_ref = False
 
     for m in msgs[1:]:
         role = m.get("role")
@@ -154,8 +164,11 @@ def check_v4_1_record(
                         except Exception:
                             errs.append("invalid_calendar_operations_json")
                             ops = []
-                        if any(o.get("op") == "create_event" for o in ops) and "list_calendar_events" not in seen_tools:
-                            errs.append("policy_violation:create_event_without_list_calendar_events")
+                        if any(isinstance(o, dict) and o.get("op") == "create_event" for o in ops):
+                            if not {"list_today_tasks", "list_calendar_events"}.issubset(seen_tools):
+                                errs.append("policy_violation:create_event_without_dual_checks")
+                            if any(isinstance(o, dict) and o.get("op") == "create_event" and not o.get("calendarRef") for o in ops):
+                                omitted_cal_ref = True
 
                     if fn == "propose_workspace_changes":
                         try:
@@ -198,6 +211,11 @@ def check_v4_1_record(
                 if keys != frozenset({"error"}) and tname in CANONICAL_TOOL_RESPONSES:
                     if keys not in CANONICAL_TOOL_RESPONSES[tname]:
                         errs.append(f"non_canonical_tool_resp:{tname}:{sorted(keys)}")
+                if tname in CANONICAL_TASK_ITEM_SCHEMAS and keys != frozenset({"error"}):
+                    allowed_item_schemas = CANONICAL_TASK_ITEM_SCHEMAS[tname]
+                    for item in resp.get("tasks", []):
+                        if isinstance(item, dict) and frozenset(item.keys()) not in allowed_item_schemas:
+                            errs.append(f"non_canonical_task_item:{tname}:{sorted(item.keys())}")
                 if tname == "get_workspace_snapshot":
                     for item in resp.get("lists", []) + resp.get("tasks", []):
                         if isinstance(item, dict):
@@ -205,11 +223,22 @@ def check_v4_1_record(
                                 ws_refs.add(item["ref"])
                             elif "id" in item:
                                 errs.append("snapshot_uses_id_instead_of_ref")
+                if tname == "list_calendar_events":
+                    for c in resp.get("calendars", []):
+                        if isinstance(c, dict) and c.get("isPrimary") and c.get("writable"):
+                            primary_cal_name = c.get("name")
+                            break
 
     if pending_ids:
         errs.append(f"unanswered_tool_calls:{pending_ids}")
 
-    # Verify image paths exist on disk
+    if not is_vision_batch:
+        final_asst = _extract_final_assistant(rec)
+        if omitted_cal_ref and primary_cal_name and primary_cal_name.lower() not in final_asst.lower():
+            errs.append(f"policy_violation:omitted_calRef_missing_primary_name:{primary_cal_name}")
+        if _count_sentences_safe(final_asst) > 3:
+            errs.append("policy_violation:reply_gt_3_sentences")
+
     imgs = list(rec.get("images", []))
     for m in msgs:
         if isinstance(m.get("content"), list):
