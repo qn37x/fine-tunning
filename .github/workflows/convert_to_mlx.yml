@@ -96,7 +96,30 @@ jobs:
             OUT_DIR="dist_mlx/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
             REPORT_PATH="parity_reports/mlx_4bit_parity_${SIZE}_${VERSION_TAG}_g${Q_GROUP_SIZE}.json"
 
-            echo "=== Converting ${SRC_REPO} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}, CPU device to avoid macOS Metal watchdog timeout) ==="
+            LOCAL_SRC="src_hf/livii-qwen35-${SIZE}-${VERSION_TAG}-merged"
+            echo "=== Downloading ${SRC_REPO} -> ${LOCAL_SRC} (ensuring README.md exists for mlx_vlm) ==="
+            rm -rf "${LOCAL_SRC}"
+            python3 - << PY
+          import os
+          from pathlib import Path
+          from huggingface_hub import snapshot_download
+
+          local_dir = Path("${LOCAL_SRC}")
+          snapshot_download(
+              repo_id="${SRC_REPO}",
+              local_dir=str(local_dir),
+              token=os.environ["HF_TOKEN"],
+          )
+          readme = local_dir / "README.md"
+          if not readme.exists():
+              readme.write_text(
+                  f"# Livii Qwen3.5 {('${SIZE}').upper()} ({'${VERSION_TAG}'})\\n\\n"
+                  "Merged BF16 checkpoint for 4-bit MLX conversion.\\n",
+                  encoding="utf-8",
+              )
+          PY
+
+            echo "=== Converting ${LOCAL_SRC} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}, CPU device to avoid macOS Metal watchdog timeout) ==="
             rm -rf "${OUT_DIR}"
             python3 - << PY
           import runpy
@@ -109,7 +132,7 @@ jobs:
           sys.argv = [
               "mlx_vlm",
               "convert",
-              "--hf-path", "${SRC_REPO}",
+              "--hf-path", "${LOCAL_SRC}",
               "--mlx-path", "${OUT_DIR}",
               "-q",
               "--q-bits", "4",
@@ -117,6 +140,7 @@ jobs:
           ]
           runpy.run_module("mlx_vlm", run_name="__main__")
           PY
+            rm -rf "${LOCAL_SRC}"
 
             echo "=== Running greedy 4-bit MLX OOD parity gate on ${EVAL_DATASET} ==="
             python3 scripts/eval_mlx_4bit_parity.py \
