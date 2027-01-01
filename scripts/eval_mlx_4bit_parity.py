@@ -470,7 +470,7 @@ def run_mlx_greedy_eval(
     generations: list[str] = []
     latencies: list[float] = []
 
-    for row in rows:
+    for idx, row in enumerate(rows, 1):
         prefix = extract_prompt_prefix(row)
         prompt = tokenizer.apply_chat_template(
             prefix,
@@ -485,6 +485,9 @@ def run_mlx_greedy_eval(
         )
         latencies.append(time.perf_counter() - t0)
         generations.append(gen_text)
+        if idx % 25 == 0 or idx == len(rows):
+            avg = sum(latencies) / len(latencies)
+            print(f"[parity progress] {idx}/{len(rows)} rows | avg={avg:.2f}s/row", flush=True)
 
     return evaluate_predictions(rows, generations, latencies=latencies)
 

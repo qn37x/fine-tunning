@@ -301,7 +301,10 @@ class TestEvalMlx4BitParity(unittest.TestCase):
         self.assertIn("--max-drop-schema-pp 1.5", run_scripts)
         self.assertIn("--max-drop-first-tool-pp 2.0", run_scripts)
         self.assertIn("--max-drop-nested-json-pp 2.5", run_scripts)
-        self.assertIn("--q-group-size \"${Q_GROUP_SIZE}\"", run_scripts)
+        self.assertTrue(
+            '--q-group-size "${Q_GROUP_SIZE}"' in run_scripts
+            or '"--q-group-size", "${Q_GROUP_SIZE}"' in run_scripts
+        )
         # Parity gate must run before HF upload
         self.assertLess(
             run_scripts.index("eval_mlx_4bit_parity.py"),

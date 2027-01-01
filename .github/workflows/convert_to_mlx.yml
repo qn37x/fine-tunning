@@ -48,7 +48,7 @@ concurrency:
 jobs:
   convert-mlx:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_OWNER: qn37x
