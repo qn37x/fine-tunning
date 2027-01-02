@@ -872,6 +872,7 @@ def compute_lexical_diversity(
     min_distinct_1: float = DEFAULT_MIN_DISTINCT_1,
     min_distinct_2: float = DEFAULT_MIN_DISTINCT_2,
     max_template_cluster_share: float = DEFAULT_MAX_TEMPLATE_CLUSTER_SHARE,
+    min_opener_cap: int = 1,
 ) -> dict[str, Any]:
     """Compute user/assistant 4-gram opener caps, distinct-1/2, and template-cluster concentration."""
     user_openers: Counter[str] = Counter()
@@ -928,13 +929,13 @@ def compute_lexical_diversity(
 
     errors: list[str] = []
     if n_user_op >= 2:
-        allowed_u = max(1, math.floor(n_user_op * opener_max_share))
+        allowed_u = max(min_opener_cap, math.floor(n_user_op * opener_max_share))
         if top_user_cnt > allowed_u:
             errors.append(
                 f"user_opener_cap_exceeded:{top_user_op!r}({top_user_cnt}/{n_user_op}={user_op_share:.3%}>{opener_max_share:.1%})"
             )
     if n_asst_op >= 2:
-        allowed_a = max(1, math.floor(n_asst_op * opener_max_share))
+        allowed_a = max(min_opener_cap, math.floor(n_asst_op * opener_max_share))
         if top_asst_cnt > allowed_a:
             errors.append(
                 f"assistant_opener_cap_exceeded:{top_asst_op!r}({top_asst_cnt}/{n_asst_op}={asst_op_share:.3%}>{opener_max_share:.1%})"
@@ -1121,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
 
     failures: list[tuple[str, int, list[str]]] = []
     split_records: list[tuple[str, str, int, str, set[Any]]] = []
-    train_objects: list[dict[str, Any]] = []
+    split_objects: dict[str, list[dict[str, Any]]] = {"train": [], "valid": [], "test_ood": []}
     total_rows = 0
     total_dpo_rows = 0
 
@@ -1160,8 +1161,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             ut = _extract_user_text(rec)
             split_records.append((split, str(fp), ln, ut, _ngrams(ut, 3)))
-            if split == "train":
-                train_objects.append(obj)
+            if split in split_objects:
+                split_objects[split].append(obj)
 
     dpo_files = _expand_jsonl_paths(args.dpo_pairs or [])
     for fp in dpo_files:
@@ -1191,16 +1192,36 @@ def main(argv: list[str] | None = None) -> int:
                 split_records.append((dpo_split, str(fp), ln, ut, _ngrams(ut, 3)))
 
     diversity_report: dict[str, Any] = {}
-    if train_objects and not args.skip_diversity:
-        diversity_report = compute_lexical_diversity(
-            train_objects,
-            opener_max_share=args.opener_max_share,
-            min_distinct_1=args.min_distinct_1,
-            min_distinct_2=args.min_distinct_2,
-            max_template_cluster_share=args.max_template_cluster_share,
-        )
-        if diversity_report["errors"]:
-            failures.append(("<diversity:train>", 0, diversity_report["errors"]))
+    if not args.skip_diversity:
+        if split_objects["train"]:
+            diversity_report = compute_lexical_diversity(
+                split_objects["train"],
+                opener_max_share=args.opener_max_share,
+                min_distinct_1=args.min_distinct_1,
+                min_distinct_2=args.min_distinct_2,
+                max_template_cluster_share=args.max_template_cluster_share,
+                min_opener_cap=1,
+            )
+            if diversity_report["errors"]:
+                failures.append(("<diversity:train>", 0, diversity_report["errors"]))
+        for sp in ("valid", "test_ood"):
+            if split_objects[sp]:
+                sp_div = compute_lexical_diversity(
+                    split_objects[sp],
+                    opener_max_share=args.opener_max_share,
+                    min_distinct_1=args.min_distinct_1,
+                    min_distinct_2=args.min_distinct_2,
+                    max_template_cluster_share=args.max_template_cluster_share,
+                    min_opener_cap=2,
+                )
+                opener_errs = [
+                    e
+                    for e in sp_div["errors"]
+                    if e.startswith("user_opener_cap_exceeded:")
+                    or e.startswith("assistant_opener_cap_exceeded:")
+                ]
+                if opener_errs:
+                    failures.append((f"<diversity:{sp}>", 0, opener_errs))
 
     if args.check_leakage:
         failures.extend(
