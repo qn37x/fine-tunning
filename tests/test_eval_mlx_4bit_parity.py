@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
@@ -129,6 +131,52 @@ class TestDefaultsAndContractsFallback(unittest.TestCase):
         self.assertEqual(loaded["valid_priorities"], frozenset({"high", "medium", "low"}))
         self.assertIn("move_task", loaded["workspace_ops"])
         self.assertIn("create_event", loaded["calendar_ops"])
+
+    def test_resolve_contracts_prefers_op_specs_over_legacy_ops_and_matches_contracts_v1(self) -> None:
+        import contracts_v1  # type: ignore[import-not-found]
+
+        loaded_real = mlx_parity.resolve_contracts(contracts_v1)
+        self.assertEqual(loaded_real["workspace_ops"], contracts_v1.WORKSPACE_OP_SPECS)
+        self.assertEqual(loaded_real["calendar_ops"], contracts_v1.CALENDAR_OP_SPECS)
+        self.assertEqual(mlx_parity.WORKSPACE_OPS, contracts_v1.WORKSPACE_OP_SPECS)
+        self.assertEqual(mlx_parity.CALENDAR_OPS, contracts_v1.CALENDAR_OP_SPECS)
+
+        fake_both = types.ModuleType("contracts_v1")
+        fake_both.WORKSPACE_OP_SPECS = {
+            "custom_ws_op": {
+                "required": frozenset({"op", "customKey"}),
+                "allowed": frozenset({"op", "customKey"}),
+            },
+        }
+        fake_both.WORKSPACE_OPS = {
+            "legacy_ws_op": {"required": frozenset({"op", "ref"})},
+        }
+        fake_both.CALENDAR_OP_SPECS = {
+            "custom_cal_op": {
+                "required": frozenset({"op", "eventRef"}),
+                "allowed": frozenset({"op", "eventRef"}),
+            },
+        }
+        fake_both.CALENDAR_OPS = {
+            "legacy_cal_op": {"required": frozenset({"op", "ref"})},
+        }
+        loaded_both = mlx_parity.resolve_contracts(fake_both)
+        self.assertEqual(set(loaded_both["workspace_ops"].keys()), {"custom_ws_op"})
+        self.assertEqual(set(loaded_both["calendar_ops"].keys()), {"custom_cal_op"})
+
+        # Empty WORKSPACE_OP_SPECS (present, not absent) should fall back to standalone defaults, not WORKSPACE_OPS.
+        fake_empty_specs = types.ModuleType("contracts_v1")
+        fake_empty_specs.WORKSPACE_OP_SPECS = {}
+        fake_empty_specs.WORKSPACE_OPS = {
+            "legacy_only": {"required": frozenset({"op"})},
+        }
+        fake_empty_specs.CALENDAR_OP_SPECS = {}
+        fake_empty_specs.CALENDAR_OPS = {
+            "legacy_cal_only": {"required": frozenset({"op"})},
+        }
+        loaded_empty = mlx_parity.resolve_contracts(fake_empty_specs)
+        self.assertEqual(loaded_empty["workspace_ops"], mlx_parity._DEFAULT_WORKSPACE_OPS)
+        self.assertEqual(loaded_empty["calendar_ops"], mlx_parity._DEFAULT_CALENDAR_OPS)
 
 
 class TestStrictNestedJsonValidation(unittest.TestCase):
@@ -648,6 +696,217 @@ class TestFlipDiffsAndCliIntegration(unittest.TestCase):
                 )
         self.assertEqual(len(prompts_seen), 1)
         self.assertEqual(metrics.eval_turns_total, 1)
+
+
+class TestQualityFloorsAndWorkflowYaml(unittest.TestCase):
+    def _sample_metrics(
+        self,
+        *,
+        nested_json_pct: float = 97.0,
+        no_tool_fp_pct: float = 1.5,
+        order_agnostic_first_tool_pct: float = 96.0,
+    ) -> mlx_parity.ParityMetrics:
+        return mlx_parity.ParityMetrics(
+            rows=100,
+            schema_pct=98.0,
+            first_tool_pct=95.0,
+            nested_json_pct=nested_json_pct,
+            schema_ok=98,
+            first_tool_ok=95,
+            first_tool_total=100,
+            nested_json_ok=63,
+            nested_json_total=65,
+            concise_pct=99.0,
+            no_tool_fp_pct=no_tool_fp_pct,
+            avg_latency_s=0.1,
+            order_agnostic_first_tool_pct=order_agnostic_first_tool_pct,
+            set_match_pct=95.0,
+            eval_turns_total=120,
+        )
+
+    def test_quality_floor_cli_flags_default_none_and_parse(self) -> None:
+        parser = mlx_parity.build_arg_parser()
+        defaults = parser.parse_args(["--mlx-model-path", "/tmp/fake-mlx"])
+        self.assertIsNone(defaults.min_nested_json_pct)
+        self.assertIsNone(defaults.max_no_tool_fp_pct)
+        self.assertIsNone(defaults.min_order_agnostic_first_tool_pct)
+
+        parsed = parser.parse_args(
+            [
+                "--mlx-model-path",
+                "/tmp/fake-mlx",
+                "--min-nested-json-pct",
+                "95.0",
+                "--max-no-tool-fp-pct",
+                "3.0",
+                "--min-order-agnostic-first-tool-pct",
+                "92.5",
+            ]
+        )
+        self.assertEqual(parsed.min_nested_json_pct, 95.0)
+        self.assertEqual(parsed.max_no_tool_fp_pct, 3.0)
+        self.assertEqual(parsed.min_order_agnostic_first_tool_pct, 92.5)
+
+    def test_check_parity_gate_enforces_quality_floors(self) -> None:
+        bf16 = {"schema_pct": 98.0, "first_tool_pct": 95.0, "nested_json_pct": 95.0}
+
+        # Exact boundary values pass
+        boundary_metrics = self._sample_metrics(
+            nested_json_pct=95.0,
+            no_tool_fp_pct=3.0,
+            order_agnostic_first_tool_pct=92.0,
+        )
+        res_ok = mlx_parity.check_parity_gate(
+            boundary_metrics,
+            bf16,
+            min_nested_json_pct=95.0,
+            max_no_tool_fp_pct=3.0,
+            min_order_agnostic_first_tool_pct=92.0,
+        )
+        self.assertTrue(res_ok.passed)
+        self.assertEqual(res_ok.failures, [])
+
+        # Fail on min_nested_json_pct (even with 0pp drop vs BF16!)
+        res_nested_fail = mlx_parity.check_parity_gate(
+            self._sample_metrics(nested_json_pct=94.9),
+            {"schema_pct": 98.0, "first_tool_pct": 95.0, "nested_json_pct": 94.9},
+            min_nested_json_pct=95.0,
+        )
+        self.assertFalse(res_nested_fail.passed)
+        self.assertTrue(any("95.00%" in f and "94.90%" in f for f in res_nested_fail.failures))
+
+        # Fail on max_no_tool_fp_pct
+        res_fp_fail = mlx_parity.check_parity_gate(
+            self._sample_metrics(no_tool_fp_pct=3.1),
+            bf16,
+            max_no_tool_fp_pct=3.0,
+        )
+        self.assertFalse(res_fp_fail.passed)
+        self.assertTrue(any("3.00%" in f and "3.10%" in f for f in res_fp_fail.failures))
+
+        # Fail on min_order_agnostic_first_tool_pct
+        res_order_fail = mlx_parity.check_parity_gate(
+            self._sample_metrics(order_agnostic_first_tool_pct=89.5),
+            bf16,
+            min_order_agnostic_first_tool_pct=90.0,
+        )
+        self.assertFalse(res_order_fail.passed)
+        self.assertTrue(any("90.00%" in f and "89.50%" in f for f in res_order_fail.failures))
+
+    def test_main_fails_exit_1_when_quality_floor_violated(self) -> None:
+        row = {
+            "tools": [],
+            "messages": [
+                {"role": "system", "content": "You are Livii."},
+                {"role": "user", "content": "I feel overwhelmed today."},
+                {"role": "assistant", "content": "Take a breath, we can take it one small step at a time."},
+            ],
+        }
+        fake_mlx_vlm = types.ModuleType("mlx_vlm")
+        fake_mlx_vlm.load = lambda path: ("MODEL", _FakeProcessor())
+        # Trigger a false-positive tool call on a NO_TOOL row -> no_tool_fp_pct = 100.0%
+        fake_mlx_vlm.generate = (
+            lambda model, processor, prompt, **kwargs: "<tool_call><function=list_today_tasks></function></tool_call>"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            eval_path = root / "ood.jsonl"
+            eval_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            report_path = root / "report.json"
+
+            with mock.patch.dict(sys.modules, {"mlx_vlm": fake_mlx_vlm}):
+                rc = mlx_parity.main(
+                    [
+                        "--mlx-model-path",
+                        str(root / "mlx_model"),
+                        "--eval-jsonl",
+                        str(eval_path),
+                        "--bf16-baseline-json",
+                        json.dumps({"schema_pct": 100.0, "first_tool_pct": 100.0, "nested_json_pct": 100.0}),
+                        "--max-no-tool-fp-pct",
+                        "3.0",
+                        "--report-out",
+                        str(report_path),
+                    ]
+                )
+
+            self.assertEqual(rc, 1)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertFalse(report["passed"])
+            self.assertTrue(report["failures"])
+
+    def test_convert_to_mlx_workflow_matrix_and_fallback_g32(self) -> None:
+        wf_path = REPO_ROOT / ".github" / "workflows" / "convert_to_mlx.yml"
+        wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        jobs = wf["jobs"]
+
+        self.assertIn("convert-g64", jobs)
+        self.assertIn("collect-failed", jobs)
+        self.assertIn("fallback-g32", jobs)
+        self.assertNotIn("convert-mlx", jobs)
+
+        g64 = jobs["convert-g64"]
+        self.assertEqual(g64["runs-on"], "macos-15")
+        self.assertEqual(g64["timeout-minutes"], 300)
+        self.assertFalse(g64["strategy"]["fail-fast"])
+        size_expr = str(g64["strategy"]["matrix"]["size"])
+        self.assertIn("inputs.model_size", size_expr)
+        self.assertIn("both", size_expr)
+        self.assertNotIn("outputs", g64)  # matrix outputs are race-prone; use collect-failed job
+
+        g64_steps = g64["steps"]
+        g64_script = "\n".join(str(s.get("run", "")) for s in g64_steps)
+        self.assertIn("mx.set_default_device(mx.cpu)", g64_script)
+        self.assertIn("snapshot_download", g64_script)
+        self.assertIn("README.md", g64_script)
+        self.assertIn("bf16_predictions.jsonl", g64_script)
+        self.assertIn("--bf16-predictions", g64_script)
+        self.assertIn("--min-nested-json-pct 95.0", g64_script)
+        self.assertIn("--max-no-tool-fp-pct 3.0", g64_script)
+        self.assertIn("parity_failed_markers", g64_script)
+        # Ensure progress logging is present
+        self.assertIn("===", g64_script)
+
+        # HF upload step must be fail-closed (not if: always())
+        g64_hf_upload_steps = [s for s in g64_steps if "upload_folder" in str(s.get("run", ""))]
+        self.assertEqual(len(g64_hf_upload_steps), 1)
+        self.assertNotIn("always()", str(g64_hf_upload_steps[0].get("if", "")))
+
+        collect = jobs["collect-failed"]
+        self.assertEqual(collect["runs-on"], "ubuntu-latest")
+        self.assertIn("failed_sizes", collect.get("outputs", {}))
+        self.assertIn("convert-g64", collect["needs"])
+
+        g32 = jobs["fallback-g32"]
+        needs = g32["needs"]
+        self.assertIn("convert-g64", needs)
+        self.assertIn("collect-failed", needs)
+        self.assertEqual(
+            g32["if"],
+            "always() && inputs.q_group_size == '64' && needs.collect-failed.outputs.failed_sizes != '[]' && needs.collect-failed.outputs.failed_sizes != ''",
+        )
+        self.assertEqual(g32["runs-on"], "macos-15")
+        self.assertEqual(g32["timeout-minutes"], 300)
+        self.assertIn("needs.collect-failed.outputs.failed_sizes", str(g32["strategy"]["matrix"]["size"]))
+
+        g32_steps = g32["steps"]
+        g32_script = "\n".join(str(s.get("run", "")) for s in g32_steps)
+        g32_env = g32.get("env", {})
+        self.assertTrue(
+            str(g32_env.get("Q_GROUP_SIZE", "")) == "32" or "--q-group-size" in g32_script
+        )
+        self.assertIn("mx.set_default_device(mx.cpu)", g32_script)
+        self.assertIn("snapshot_download", g32_script)
+        self.assertIn("README.md", g32_script)
+        self.assertIn("bf16_predictions.jsonl", g32_script)
+        self.assertIn("--bf16-predictions", g32_script)
+        self.assertIn("--min-nested-json-pct 95.0", g32_script)
+        self.assertIn("--max-no-tool-fp-pct 3.0", g32_script)
+
+        g32_hf_upload_steps = [s for s in g32_steps if "upload_folder" in str(s.get("run", ""))]
+        self.assertEqual(len(g32_hf_upload_steps), 1)
+        self.assertNotIn("always()", str(g32_hf_upload_steps[0].get("if", "")))
 
 
 if __name__ == "__main__":
