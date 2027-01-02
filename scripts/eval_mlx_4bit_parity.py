@@ -17,6 +17,7 @@ import json
 import re
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -80,6 +81,10 @@ class ParityMetrics:
     concise_pct: float
     no_tool_fp_pct: float
     avg_latency_s: float
+    order_agnostic_first_tool_pct: float = 0.0
+    set_match_pct: float = 0.0
+    eval_turns_total: int = 0
+    top_errors: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -241,6 +246,31 @@ def extract_target_tool_names(row: dict[str, Any]) -> list[str]:
     return names
 
 
+def extract_all_tool_turn_prefixes(
+    row: dict[str, Any],
+) -> list[tuple[list[dict[str, Any]], list[str], bool]]:
+    """Return (prefix_messages, expected_turn_tools, is_first_assistant_turn) for each tool-calling turn.
+
+    Always includes the first assistant turn (even if NO_TOOL) plus every subsequent
+    assistant turn that invokes a nested-JSON or tool call via teacher-forced prior
+    `<tool_response>` history.
+    """
+    msgs = parse_tool_call_args_for_jinja(row["messages"])
+    items: list[tuple[list[dict[str, Any]], list[str], bool]] = []
+    first_seen = False
+    for i, m in enumerate(msgs):
+        if m.get("role") != "assistant":
+            continue
+        tcs = m.get("tool_calls") or []
+        turn_tools = [tc["function"]["name"] for tc in tcs]
+        if not first_seen:
+            first_seen = True
+            items.append((msgs[:i], turn_tools, True))
+        elif turn_tools:
+            items.append((msgs[:i], turn_tools, False))
+    return items
+
+
 def count_sentences(text: str) -> int:
     clean = re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.S)
     clean = re.sub(r"<think>.*?</think>", "", clean, flags=re.S).replace("<|im_end|>", "").strip()
@@ -255,33 +285,62 @@ def evaluate_predictions(
     rows: list[dict[str, Any]],
     generations: list[str],
     latencies: list[float] | None = None,
+    *,
+    followup_targets: list[list[str]] | None = None,
+    followup_generations: list[str] | None = None,
 ) -> ParityMetrics:
     schema_ok = 0
     first_tool_ok = 0
+    order_agnostic_ok = 0
+    set_match_ok = 0
     first_tool_total = 0
     nested_json_ok = 0
     nested_json_total = 0
     concise_ok = 0
     no_tool_total = 0
     no_tool_fp = 0
+    error_counts: Counter[str] = Counter()
+    error_samples: dict[str, int] = {}
 
-    for row, text in zip(rows, generations):
+    def _record_err(bucket: str, sample_idx: int) -> None:
+        error_counts[bucket] += 1
+        if bucket not in error_samples:
+            error_samples[bucket] = sample_idx
+
+    for idx, (row, text) in enumerate(zip(rows, generations)):
         ok_schema, pred_tools, n_ok, n_tot = check_xml_schema(text)
         if ok_schema:
             schema_ok += 1
+        else:
+            bad_name = pred_tools[0] if pred_tools else "malformed_xml"
+            _record_err(f"invalid_schema:{bad_name}", idx)
 
         target_tools = extract_target_tool_names(row)
         if target_tools:
             first_tool_total += 1
+            pred_first = pred_tools[0] if pred_tools else "NO_TOOL"
             if pred_tools and pred_tools[0] == target_tools[0]:
                 first_tool_ok += 1
+                order_agnostic_ok += 1
+            else:
+                _record_err(f"first_tool:{target_tools[0]}->{pred_first}", idx)
+                if pred_tools and pred_tools[0] in set(target_tools):
+                    order_agnostic_ok += 1
+            if set(pred_tools) == set(target_tools[: len(pred_tools) or 1]) or (
+                pred_tools and set(pred_tools).issubset(set(target_tools))
+            ):
+                set_match_ok += 1
         else:
             no_tool_total += 1
             if pred_tools:
                 no_tool_fp += 1
+                _record_err(f"no_tool_fp:->{pred_tools[0]}", idx)
 
         nested_json_ok += n_ok
         nested_json_total += n_tot
+        if n_tot > n_ok:
+            bad_nested = next((t for t in pred_tools if t in NESTED_JSON_TOOLS), "unknown")
+            _record_err(f"invalid_nested_json:{bad_nested}", idx)
 
         clean_text = re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.S)
         clean_text = (
@@ -292,8 +351,25 @@ def evaluate_predictions(
         if count_sentences(clean_text) <= 3 and not MARKDOWN_RE.search(clean_text):
             concise_ok += 1
 
+    extra_turns = 0
+    if followup_targets and followup_generations:
+        for f_idx, (exp_tools, text) in enumerate(zip(followup_targets, followup_generations)):
+            extra_turns += 1
+            ok_schema, pred_tools, n_ok, n_tot = check_xml_schema(text)
+            nested_json_ok += n_ok
+            nested_json_total += n_tot
+            if n_tot > n_ok:
+                bad_nested = next((t for t in pred_tools if t in NESTED_JSON_TOOLS), exp_tools[0] if exp_tools else "unknown")
+                _record_err(f"invalid_nested_json_followup:{bad_nested}", f_idx)
+            elif not ok_schema:
+                _record_err(f"invalid_schema_followup:{pred_tools[0] if pred_tools else 'malformed_xml'}", f_idx)
+
     n = max(1, len(rows))
     avg_lat = (sum(latencies) / len(latencies)) if latencies else 0.0
+    top_errors = [
+        {"error": bucket, "count": cnt, "sample_idx": error_samples[bucket]}
+        for bucket, cnt in error_counts.most_common(10)
+    ]
     return ParityMetrics(
         rows=len(rows),
         schema_pct=round(100.0 * schema_ok / n, 2),
@@ -313,6 +389,14 @@ def evaluate_predictions(
             (100.0 * no_tool_fp / no_tool_total) if no_tool_total else 0.0, 2
         ),
         avg_latency_s=round(avg_lat, 3),
+        order_agnostic_first_tool_pct=round(
+            (100.0 * order_agnostic_ok / first_tool_total) if first_tool_total else 100.0, 2
+        ),
+        set_match_pct=round(
+            (100.0 * set_match_ok / first_tool_total) if first_tool_total else 100.0, 2
+        ),
+        eval_turns_total=len(rows) + extra_turns,
+        top_errors=top_errors,
     )
 
 
@@ -452,6 +536,7 @@ def run_mlx_greedy_eval(
     *,
     max_new_tokens: int = 384,
     limit: int | None = None,
+    eval_all_tool_turns: bool = True,
 ) -> ParityMetrics:
     import mlx_vlm  # type: ignore[import-not-found]
 
@@ -469,27 +554,47 @@ def run_mlx_greedy_eval(
 
     generations: list[str] = []
     latencies: list[float] = []
+    followup_targets: list[list[str]] = []
+    followup_generations: list[str] = []
 
     for idx, row in enumerate(rows, 1):
-        prefix = extract_prompt_prefix(row)
-        prompt = tokenizer.apply_chat_template(
-            prefix,
-            tools=row.get("tools") or None,
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-        t0 = time.perf_counter()
-        gen_text = _call_mlx_greedy(
-            mlx_vlm.generate, model, processor, prompt, max_tokens=max_new_tokens
-        )
-        latencies.append(time.perf_counter() - t0)
-        generations.append(gen_text)
+        turn_items = extract_all_tool_turn_prefixes(row) if eval_all_tool_turns else [
+            (extract_prompt_prefix(row), extract_target_tool_names(row)[:1], True)
+        ]
+        for prefix, exp_tools, is_first in turn_items:
+            if not is_first and not any(t in NESTED_JSON_TOOLS for t in exp_tools):
+                continue
+            prompt = tokenizer.apply_chat_template(
+                prefix,
+                tools=row.get("tools") or None,
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+            t0 = time.perf_counter()
+            gen_text = _call_mlx_greedy(
+                mlx_vlm.generate, model, processor, prompt, max_tokens=max_new_tokens
+            )
+            latencies.append(time.perf_counter() - t0)
+            if is_first:
+                generations.append(gen_text)
+            else:
+                followup_targets.append(exp_tools)
+                followup_generations.append(gen_text)
         if idx % 25 == 0 or idx == len(rows):
             avg = sum(latencies) / len(latencies)
-            print(f"[parity progress] {idx}/{len(rows)} rows | avg={avg:.2f}s/row", flush=True)
+            print(
+                f"[parity progress] {idx}/{len(rows)} rows (+{len(followup_generations)} nested turns) | avg={avg:.2f}s/turn",
+                flush=True,
+            )
 
-    return evaluate_predictions(rows, generations, latencies=latencies)
+    return evaluate_predictions(
+        rows,
+        generations,
+        latencies=latencies,
+        followup_targets=followup_targets,
+        followup_generations=followup_generations,
+    )
 
 
 def format_parity_summary(result: ParityGateResult, model_label: str) -> str:
@@ -504,7 +609,9 @@ def format_parity_summary(result: ParityGateResult, model_label: str) -> str:
         f"XML schema         : MLX4={m.schema_pct:6.2f}% | BF16={b['schema_pct']:6.2f}% | drop={d['schema_pct']:+6.2f}pp (max {t['schema_pct']:.1f}pp)",
         f"Exact 1st tool     : MLX4={m.first_tool_pct:6.2f}% | BF16={b['first_tool_pct']:6.2f}% | drop={d['first_tool_pct']:+6.2f}pp (max {t['first_tool_pct']:.1f}pp)",
         f"Nested JSON parse  : MLX4={m.nested_json_pct:6.2f}% | BF16={b['nested_json_pct']:6.2f}% | drop={d['nested_json_pct']:+6.2f}pp (max {t['nested_json_pct']:.1f}pp)",
-        f"Auxiliary          : concise={m.concise_pct:.2f}% | no_tool_fp={m.no_tool_fp_pct:.2f}%",
+        f"Auxiliary          : concise={m.concise_pct:.2f}% | no_tool_fp={m.no_tool_fp_pct:.2f}% | "
+        f"order_agnostic_1st={m.order_agnostic_first_tool_pct:.2f}% | set_match={m.set_match_pct:.2f}% | "
+        f"nested_n={m.nested_json_total}",
     ]
     if result.failures:
         lines.append("")
@@ -540,6 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-drop-first-tool-pp", type=float, default=MAX_DROP_FIRST_TOOL_PP)
     parser.add_argument("--max-drop-nested-json-pp", type=float, default=MAX_DROP_NESTED_JSON_PP)
     parser.add_argument("--limit", type=int, default=None, help="Optional row limit for smoke tests.")
+    parser.add_argument("--first-turn-only", action="store_true", help="Evaluate only the first assistant turn (disable teacher-forced follow-up nested JSON turns).")
     parser.add_argument("--report-out", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -556,6 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         args.eval_jsonl,
         max_new_tokens=args.max_new_tokens,
         limit=args.limit,
+        eval_all_tool_turns=not args.first_turn_only,
     )
     result = check_parity_gate(
         mlx_metrics,

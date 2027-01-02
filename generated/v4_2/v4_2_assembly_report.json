@@ -1,0 +1,252 @@
+{
+  "version": "v4.2",
+  "canonical_read_order": [
+    "get_workspace_snapshot",
+    "list_today_tasks",
+    "list_calendar_events",
+    "get_weather"
+  ],
+  "sanitization_stats": {
+    "injected_current_time": 272,
+    "fixed_ungrounded_ws_refs": 2,
+    "repaired_scheduling_checks": 72,
+    "fixed_omitted_calRef_replies": 33,
+    "trimmed_gt3_sentence_replies": 0,
+    "total_rows": 2160,
+    "canonicalized_tool_responses": 1658,
+    "canonicalized_read_order": 140,
+    "normalized_str_args_to_dict": 1208,
+    "fixed_snapshot_id_to_ref": 17
+  },
+  "stage1_text_counts": {
+    "train": 1540,
+    "valid": 200,
+    "test_ood": 420
+  },
+  "tool_specs_chars": 4281,
+  "splits": {
+    "train": {
+      "rows": 1540,
+      "language_counts": {
+        "en-US": 771,
+        "es-MX": 769
+      },
+      "es_pct": 49.9,
+      "en_pct": 50.1,
+      "first_tool_counts": {
+        "list_today_tasks": 482,
+        "get_workspace_snapshot": 340,
+        "NO_TOOL": 229,
+        "list_calendar_events": 181,
+        "get_weather": 99,
+        "create_action_plan": 89,
+        "create_task": 75,
+        "add_subtasks_to_task": 42,
+        "propose_workspace_changes": 2,
+        "propose_calendar_changes": 1
+      },
+      "multi_read_blocks": 458,
+      "canonical_read_order_pct": 100.0,
+      "top_read_sequences": {
+        "list_today_tasks -> list_calendar_events": 305,
+        "list_today_tasks -> list_calendar_events -> get_weather": 103,
+        "get_workspace_snapshot -> list_calendar_events": 43,
+        "get_workspace_snapshot -> list_today_tasks -> list_calendar_events": 3,
+        "list_calendar_events -> get_weather": 2,
+        "get_workspace_snapshot -> list_today_tasks": 1,
+        "list_today_tasks -> list_calendar_events -> get_weather -> get_weather": 1
+      },
+      "nested_json_turn1": {
+        "propose_calendar_changes": 1,
+        "create_action_plan": 89,
+        "propose_workspace_changes": 2
+      },
+      "nested_json_turn1_total": 92,
+      "nested_json_all_turns": {
+        "propose_calendar_changes": 311,
+        "propose_workspace_changes": 279,
+        "create_action_plan": 89
+      },
+      "nested_json_all_turns_total": 679,
+      "rare_ws_ops": {
+        "delete_list": 19,
+        "merge_tasks": 27,
+        "delete_task": 41,
+        "convert_to_routine": 24,
+        "reorder_tasks": 21,
+        "update_list": 20
+      },
+      "all_ws_ops": {
+        "delete_task": 41,
+        "move_task": 41,
+        "update_task": 36,
+        "reopen_task": 34,
+        "create_list": 32,
+        "add_subtasks": 31,
+        "merge_tasks": 27,
+        "convert_to_routine": 24,
+        "reorder_tasks": 21,
+        "update_list": 20,
+        "delete_list": 19,
+        "complete_task": 15,
+        "create_task": 8
+      },
+      "cal_ops": {
+        "create_event": 157,
+        "update_event": 75,
+        "delete_event": 53,
+        "link_task": 52
+      },
+      "token_stats": {
+        "avg": 1906.2,
+        "p95": 2305.5,
+        "max": 2779.7,
+        "trunc_ge_4096": 0
+      }
+    },
+    "valid": {
+      "rows": 200,
+      "language_counts": {
+        "en-US": 105,
+        "es-MX": 95
+      },
+      "es_pct": 47.5,
+      "en_pct": 52.5,
+      "first_tool_counts": {
+        "list_today_tasks": 71,
+        "get_workspace_snapshot": 40,
+        "NO_TOOL": 30,
+        "list_calendar_events": 30,
+        "create_action_plan": 22,
+        "get_weather": 5,
+        "add_subtasks_to_task": 1,
+        "propose_workspace_changes": 1
+      },
+      "multi_read_blocks": 70,
+      "canonical_read_order_pct": 100.0,
+      "top_read_sequences": {
+        "list_today_tasks -> list_calendar_events": 37,
+        "list_today_tasks -> list_calendar_events -> get_weather": 28,
+        "get_workspace_snapshot -> list_calendar_events": 3,
+        "list_calendar_events -> get_weather": 2
+      },
+      "nested_json_turn1": {
+        "create_action_plan": 22,
+        "propose_workspace_changes": 1
+      },
+      "nested_json_turn1_total": 23,
+      "nested_json_all_turns": {
+        "propose_workspace_changes": 38,
+        "create_action_plan": 22,
+        "propose_calendar_changes": 49
+      },
+      "nested_json_all_turns_total": 109,
+      "rare_ws_ops": {
+        "delete_list": 2,
+        "merge_tasks": 6,
+        "delete_task": 4,
+        "convert_to_routine": 6,
+        "reorder_tasks": 4,
+        "update_list": 4
+      },
+      "all_ws_ops": {
+        "convert_to_routine": 6,
+        "merge_tasks": 6,
+        "move_task": 6,
+        "create_list": 5,
+        "update_list": 4,
+        "reorder_tasks": 4,
+        "delete_task": 4,
+        "reopen_task": 3,
+        "update_task": 3,
+        "create_task": 2,
+        "complete_task": 2,
+        "add_subtasks": 2,
+        "delete_list": 2
+      },
+      "cal_ops": {
+        "create_event": 29,
+        "delete_event": 10,
+        "update_event": 9,
+        "link_task": 4
+      },
+      "token_stats": {
+        "avg": 1954.5,
+        "p95": 2332.9,
+        "max": 2653.2,
+        "trunc_ge_4096": 0
+      }
+    },
+    "test_ood": {
+      "rows": 420,
+      "language_counts": {
+        "es-MX": 206,
+        "en-US": 214
+      },
+      "es_pct": 49.0,
+      "en_pct": 51.0,
+      "first_tool_counts": {
+        "list_today_tasks": 128,
+        "get_workspace_snapshot": 100,
+        "NO_TOOL": 85,
+        "list_calendar_events": 52,
+        "create_action_plan": 23,
+        "get_weather": 21,
+        "create_task": 10,
+        "add_subtasks_to_task": 1
+      },
+      "multi_read_blocks": 149,
+      "canonical_read_order_pct": 100.0,
+      "top_read_sequences": {
+        "list_today_tasks -> list_calendar_events": 85,
+        "list_today_tasks -> list_calendar_events -> get_weather": 42,
+        "get_workspace_snapshot -> list_calendar_events": 21,
+        "list_calendar_events -> get_weather": 1
+      },
+      "nested_json_turn1": {
+        "create_action_plan": 23
+      },
+      "nested_json_turn1_total": 23,
+      "nested_json_all_turns": {
+        "propose_workspace_changes": 73,
+        "create_action_plan": 23,
+        "propose_calendar_changes": 101
+      },
+      "nested_json_all_turns_total": 197,
+      "rare_ws_ops": {
+        "delete_list": 8,
+        "merge_tasks": 12,
+        "delete_task": 7,
+        "convert_to_routine": 13,
+        "reorder_tasks": 11,
+        "update_list": 6
+      },
+      "all_ws_ops": {
+        "convert_to_routine": 13,
+        "merge_tasks": 12,
+        "reorder_tasks": 11,
+        "delete_list": 8,
+        "move_task": 8,
+        "update_task": 8,
+        "delete_task": 7,
+        "complete_task": 7,
+        "update_list": 6,
+        "create_list": 6,
+        "reopen_task": 6,
+        "add_subtasks": 4
+      },
+      "cal_ops": {
+        "create_event": 49,
+        "link_task": 22,
+        "update_event": 19,
+        "delete_event": 15
+      },
+      "token_stats": {
+        "avg": 1902.7,
+        "p95": 2260.5,
+        "max": 2626.6,
+        "trunc_ge_4096": 0
+      }
+    }
+  }
+}

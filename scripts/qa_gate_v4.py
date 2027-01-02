@@ -18,6 +18,9 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from contracts_v4_1 import CANONICAL_TASK_ITEM_SCHEMAS, CANONICAL_TOOL_RESPONSES  # noqa: E402
+from contracts_v4_2 import CANONICAL_READ_RANK  # noqa: E402
+
+ALLOWED_CAL_OPS = {"create_event", "update_event", "delete_event", "link_task"}
 
 ALLOWED_SPLITS = {"train", "valid", "test_ood"}
 ALLOWED_LANGS = {"en-US", "es-MX"}
@@ -140,12 +143,42 @@ def _find_tfidf_semantic_leaks(
     return leaks
 
 
+def check_canonical_read_order(msgs: list[dict[str, Any]]) -> list[str]:
+    """Verify contiguous read-tool calls within each user turn follow CANONICAL_READ_RANK."""
+    errs: list[str] = []
+    block_reads: list[str] = []
+
+    def _flush() -> None:
+        if len(block_reads) >= 2:
+            ranks = [CANONICAL_READ_RANK[t] for t in block_reads]
+            if ranks != sorted(ranks):
+                errs.append(f"non_canonical_read_order:{'->'.join(block_reads)}")
+        block_reads.clear()
+
+    for m in msgs[1:]:
+        role = m.get("role")
+        if role == "user":
+            _flush()
+        elif role == "assistant" and m.get("tool_calls"):
+            for tc in m["tool_calls"]:
+                fn = tc["function"]["name"]
+                if fn in CANONICAL_READ_RANK:
+                    block_reads.append(fn)
+                else:
+                    _flush()
+        elif role == "assistant":
+            _flush()
+    _flush()
+    return errs
+
+
 def check_v4_1_record(
     raw: dict[str, Any],
     *,
     is_export: bool = False,
     media_root: Path | None = None,
     max_tokens: int = 3584,
+    check_read_order: bool = False,
 ) -> list[str]:
     errs: list[str] = []
     rec = raw if is_export else raw.get("record", raw)
@@ -234,6 +267,21 @@ def check_v4_1_record(
                         except Exception:
                             errs.append("invalid_calendar_operations_json")
                             ops = []
+                        if not isinstance(ops, list) or not ops:
+                            errs.append("empty_calendar_operations_json")
+                        else:
+                            for o in ops:
+                                if not isinstance(o, dict) or o.get("op") not in ALLOWED_CAL_OPS:
+                                    errs.append(f"invalid_calendar_op:{o.get('op') if isinstance(o, dict) else type(o).__name__}")
+                                elif o.get("op") == "create_event":
+                                    if not (o.get("title") and o.get("startISO") and o.get("endISO")):
+                                        errs.append("calendar_create_event_missing_required")
+                                elif o.get("op") in ("update_event", "delete_event"):
+                                    if not o.get("ref"):
+                                        errs.append(f"calendar_{o.get('op')}_missing_ref")
+                                elif o.get("op") == "link_task":
+                                    if not (o.get("taskRef") and o.get("eventRef")):
+                                        errs.append("calendar_link_task_missing_refs")
                         if any(isinstance(o, dict) and o.get("op") == "create_event" for o in ops):
                             if not {"list_today_tasks", "list_calendar_events"}.issubset(seen_tools):
                                 errs.append("policy_violation:create_event_without_dual_checks")
@@ -302,6 +350,9 @@ def check_v4_1_record(
     if pending_ids:
         errs.append(f"unanswered_tool_calls:{pending_ids}")
 
+    if check_read_order or "READ ORDER:" in sys_txt:
+        errs.extend(check_canonical_read_order(msgs))
+
     if not is_vision_batch:
         final_asst = _extract_final_assistant(rec)
         if omitted_cal_ref and primary_cal_name and primary_cal_name.lower() not in final_asst.lower():
@@ -344,6 +395,7 @@ def main() -> int:
     parser.add_argument("--media-root", type=Path, default=None, help="Root directory for resolving image paths.")
     parser.add_argument("--check-leakage", action="store_true", help="Run cross-split exact + 3-gram Jaccard + TF-IDF cosine check.")
     parser.add_argument("--tfidf-threshold", type=float, default=0.40, help="TF-IDF (1,2)-gram cosine threshold between train and valid/test_ood.")
+    parser.add_argument("--check-read-order", action="store_true", help="Enforce v4.2 canonical multi-read ordering on all rows.")
     args = parser.parse_args()
 
     files: list[Path] = []
@@ -371,7 +423,7 @@ def main() -> int:
                 continue
             total_rows += 1
             obj = json.loads(line)
-            errs = check_v4_1_record(obj, is_export=args.exports, media_root=mroot)
+            errs = check_v4_1_record(obj, is_export=args.exports, media_root=mroot, check_read_order=args.check_read_order)
             if errs:
                 failures.append((str(fp), ln, errs))
 
