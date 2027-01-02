@@ -18,6 +18,7 @@ from dataset_gen.validator import (
     DedupeIndex,
     ValidationResult,
     char_ngrams,
+    check_canonical_read_order,
     convert_arguments_format,
     jaccard_similarity,
     messages_hash,
@@ -458,6 +459,231 @@ class TestToolCallValidation(unittest.TestCase):
         rec_non_str = _make_workspace_record([])
         rec_non_str["messages"][4]["tool_calls"][0]["function"]["arguments"]["operations_json"] = []
         self.assertFalse(validate_record(rec_non_str).ok)
+
+    def test_workspace_create_and_update_task_priority_enum(self) -> None:
+        for prio in ("high", "medium", "low"):
+            self.assertTrue(
+                validate_record(
+                    _make_workspace_record([{"op": "create_task", "title": "Pay rent", "priority": prio}]),
+                    expected_brand="livii",
+                ).ok
+            )
+            self.assertTrue(
+                validate_record(
+                    _make_workspace_record([{"op": "update_task", "ref": "T1", "priority": prio}]),
+                    expected_brand="livii",
+                ).ok
+            )
+
+        for bad_prio in ("urgent", "HIGH", "", 123, None):
+            res_create = validate_record(
+                _make_workspace_record([{"op": "create_task", "title": "Pay rent", "priority": bad_prio}]),
+                expected_brand="livii",
+            )
+            self.assertFalse(res_create.ok, f"Should reject create_task priority={bad_prio!r}")
+            res_update = validate_record(
+                _make_workspace_record([{"op": "update_task", "ref": "T1", "priority": bad_prio}]),
+                expected_brand="livii",
+            )
+            self.assertFalse(res_update.ok, f"Should reject update_task priority={bad_prio!r}")
+
+    def test_calendar_create_and_update_event_start_before_end_iso(self) -> None:
+        def _make_cal_record(ops: list[dict]) -> dict:
+            return _make_clean_record(
+                brand="livii",
+                user_text="Put team sync on my calendar.",
+                assistant_text="Staged the calendar update for your confirmation.",
+                tool_calls=[
+                    {
+                        "id": "call_cal_1",
+                        "type": "function",
+                        "function": {
+                            "name": "propose_calendar_changes",
+                            "arguments": {
+                                "planTitle": "Team sync",
+                                "operations_json": json.dumps(ops),
+                            },
+                        },
+                    }
+                ],
+                tool_messages=[
+                    {
+                        "role": "tool",
+                        "tool_call_id": "call_cal_1",
+                        "name": "propose_calendar_changes",
+                        "content": json.dumps({"status": "changes_preview_ready", "operationCount": len(ops)}),
+                    }
+                ],
+            )
+
+        # Valid create_event (same tz and cross-tz UTC)
+        self.assertTrue(
+            validate_record(
+                _make_cal_record([
+                    {
+                        "op": "create_event",
+                        "title": "Team sync",
+                        "startISO": "2026-06-10T10:00:00-06:00",
+                        "endISO": "2026-06-10T11:00:00-06:00",
+                    }
+                ]),
+                expected_brand="livii",
+            ).ok
+        )
+        self.assertTrue(
+            validate_record(
+                _make_cal_record([
+                    {
+                        "op": "create_event",
+                        "title": "Team sync",
+                        "startISO": "2026-06-10T16:00:00Z",
+                        "endISO": "2026-06-10T11:30:00-06:00",
+                    }
+                ]),
+                expected_brand="livii",
+            ).ok
+        )
+
+        # Invalid create_event: startISO == endISO, startISO > endISO, invalid ISO, mixed tz
+        bad_create_ops = [
+            {
+                "op": "create_event",
+                "title": "Equal times",
+                "startISO": "2026-06-10T10:00:00-06:00",
+                "endISO": "2026-06-10T10:00:00-06:00",
+            },
+            {
+                "op": "create_event",
+                "title": "Reversed times",
+                "startISO": "2026-06-10T12:00:00-06:00",
+                "endISO": "2026-06-10T11:00:00-06:00",
+            },
+            {
+                "op": "create_event",
+                "title": "Cross-tz reversed",
+                "startISO": "2026-06-10T18:00:00-06:00",
+                "endISO": "2026-06-10T23:30:00Z",
+            },
+            {
+                "op": "create_event",
+                "title": "Bad ISO",
+                "startISO": "not-an-iso",
+                "endISO": "2026-06-10T11:00:00-06:00",
+            },
+            {
+                "op": "create_event",
+                "title": "Mixed tz",
+                "startISO": "2026-06-10T10:00:00Z",
+                "endISO": "2026-06-10T11:00:00",
+            },
+        ]
+        for op in bad_create_ops:
+            res = validate_record(_make_cal_record([op]), expected_brand="livii")
+            self.assertFalse(res.ok, f"Expected failure for create_event op={op!r}")
+
+        # Valid update_event cases
+        for op in (
+            {"op": "update_event", "ref": "EV1", "location": "Zoom"},
+            {"op": "update_event", "ref": "EV1", "endISO": "2026-06-10T12:30:00-06:00"},
+            {
+                "op": "update_event",
+                "ref": "EV1",
+                "startISO": "2026-06-10T11:00:00-06:00",
+                "endISO": "2026-06-10T12:00:00-06:00",
+            },
+        ):
+            self.assertTrue(validate_record(_make_cal_record([op]), expected_brand="livii").ok, f"Expected ok for {op!r}")
+
+        # Invalid update_event cases
+        for op in (
+            {
+                "op": "update_event",
+                "ref": "EV1",
+                "startISO": "2026-06-10T12:00:00-06:00",
+                "endISO": "2026-06-10T12:00:00-06:00",
+            },
+            {
+                "op": "update_event",
+                "ref": "EV1",
+                "startISO": "2026-06-10T13:00:00-06:00",
+                "endISO": "2026-06-10T12:00:00-06:00",
+            },
+            {"op": "update_event", "ref": "EV1", "startISO": "invalid-iso"},
+            {"op": "update_event", "ref": "EV1", "endISO": ""},
+            {
+                "op": "update_event",
+                "ref": "EV1",
+                "startISO": "2026-06-10T10:00:00",
+                "endISO": "2026-06-10T11:00:00-06:00",
+            },
+        ):
+            res = validate_record(_make_cal_record([op]), expected_brand="livii")
+            self.assertFalse(res.ok, f"Expected failure for update_event op={op!r}")
+
+    def test_canonical_read_order_validation(self) -> None:
+        def _make_multi_read_record(read_sequence: list[str], *, insert_write_before_last: bool = False) -> dict:
+            sys_prompt = get_system_prompt("companion", "English", "livii")
+            msgs: list[dict] = [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": "Check my schedule and weather for an outdoor run at 5 PM."},
+            ]
+            call_num = 1
+            for idx, tool_name in enumerate(read_sequence):
+                if insert_write_before_last and idx == len(read_sequence) - 1:
+                    cid_w = f"call_w_{call_num}"
+                    call_num += 1
+                    msgs.append({
+                        "role": "assistant",
+                        "tool_calls": [{"id": cid_w, "type": "function", "function": {"name": "create_task", "arguments": {"title": "Run"}}}],
+                    })
+                    msgs.append({
+                        "role": "tool",
+                        "tool_call_id": cid_w,
+                        "name": "create_task",
+                        "content": json.dumps({"status": "created"}),
+                    })
+                cid = f"call_r_{call_num}"
+                call_num += 1
+                msgs.append({
+                    "role": "assistant",
+                    "tool_calls": [{"id": cid, "type": "function", "function": {"name": tool_name, "arguments": {}}}],
+                })
+                msgs.append({
+                    "role": "tool",
+                    "tool_call_id": cid,
+                    "name": tool_name,
+                    "content": json.dumps({"ok": True}),
+                })
+            msgs.append({"role": "assistant", "content": "Checked your schedule and weather."})
+            return {"messages": msgs, "tools": copy.deepcopy(TOOL_SPECS)}
+
+        # Valid canonical sequences
+        for seq in (
+            ["get_workspace_snapshot", "list_today_tasks", "list_calendar_events", "get_weather"],
+            ["list_today_tasks", "list_calendar_events"],
+            ["list_calendar_events", "get_weather"],
+            ["list_calendar_events", "list_calendar_events", "get_weather"],
+        ):
+            rec = _make_multi_read_record(seq)
+            self.assertEqual(check_canonical_read_order(rec["messages"]), [])
+            self.assertTrue(validate_record(rec, expected_brand="livii").ok)
+
+        # Read separated by write tool starts a fresh read block
+        separated = _make_multi_read_record(["get_weather", "list_today_tasks"], insert_write_before_last=True)
+        self.assertEqual(check_canonical_read_order(separated["messages"]), [])
+        self.assertTrue(validate_record(separated, expected_brand="livii").ok)
+
+        # Out-of-order contiguous read sequences must fail
+        for bad_seq in (
+            ["list_calendar_events", "list_today_tasks"],
+            ["get_weather", "list_calendar_events"],
+            ["list_today_tasks", "get_workspace_snapshot"],
+            ["get_weather", "list_today_tasks"],
+        ):
+            bad_rec = _make_multi_read_record(bad_seq)
+            self.assertGreater(len(check_canonical_read_order(bad_rec["messages"])), 0)
+            res = validate_record(bad_rec, expected_brand="livii")
+            self.assertFalse(res.ok, f"Should reject non-canonical read order {bad_seq}")
 
     def test_tool_call_pairing_and_tool_message_validation(self) -> None:
         # Mismatched tool_call_id

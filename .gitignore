@@ -8,8 +8,7 @@ __pycache__/
 .factory/
 .worktrees/
 
-# Intermediate generation staging dirs (canonical v3 splits, exports, and media_images are tracked)
-generated/v3/r1_*/
-generated/v3/r2_*/
-generated/v3/*_base.jsonl
-generated/v3/quarantined_v3.jsonl
+# Local parity/eval outputs
+parity_reports/
+dist_mlx/
+src_hf/

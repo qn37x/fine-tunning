@@ -1,0 +1,42 @@
+name: Validate Livii v1 Dataset Quality Gate
+
+on:
+  push:
+    paths:
+      - "generated/v1/**"
+      - "dataset_gen/**"
+      - "scripts/**"
+  pull_request:
+    paths:
+      - "generated/v1/**"
+      - "dataset_gen/**"
+      - "scripts/**"
+
+jobs:
+  qa-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install validation dependencies
+        run: pip install --no-cache-dir pyarrow pillow numpy pyyaml jinja2 tokenizers huggingface_hub
+
+      - name: Run unit test suite
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Validate Livii v1 homogeneous MLX exports, read order, leakage, and DPO pairs
+        run: |
+          if [ -d "generated/v1/exports" ]; then
+            python3 scripts/qa_gate_v1.py \
+              generated/v1/exports/stage1_text_train_mlx.jsonl \
+              generated/v1/exports/stage1_text_valid_mlx.jsonl \
+              generated/v1/exports/stage1_text_test_ood_mlx.jsonl \
+              --exports --check-leakage --check-read-order \
+              --dpo-pairs generated/v1/exports/stage1_text_dpo_pairs.jsonl
+          fi

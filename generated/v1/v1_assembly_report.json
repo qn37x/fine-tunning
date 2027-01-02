@@ -1,0 +1,234 @@
+{
+  "version": "v1",
+  "canonical_read_order": [
+    "get_workspace_snapshot",
+    "list_today_tasks",
+    "list_calendar_events",
+    "get_weather"
+  ],
+  "sanitization_stats": {
+    "fixed_ungrounded_ws_refs": 4,
+    "repaired_scheduling_checks": 125,
+    "fixed_omitted_calRef_replies": 33,
+    "trimmed_gt3_sentence_replies": 0,
+    "accepted_rows": 2282,
+    "fixed_snapshot_id_to_ref": 22,
+    "canonicalized_read_order": 140
+  },
+  "dropped_reasons": {
+    "leak_hybrid": 93,
+    "ungrounded_ws_ref": 2,
+    "policy_violation": 1,
+    "leak_tfidf": 5,
+    "action_plan_task_count_out_of_range": 2
+  },
+  "opener_rewrites": {
+    "asst:agregué 3 subtareas a": 2
+  },
+  "stage1_text_counts": {
+    "train": 1670,
+    "valid": 196,
+    "test_ood": 416
+  },
+  "dpo_pairs_count": 80,
+  "dpo_categories": {
+    "wrong_read_order": 20,
+    "invalid_calendar_nested_json": 20,
+    "no_tool_false_positive": 20,
+    "rare_ws_ops_error": 20
+  },
+  "tool_specs_chars": 4281,
+  "splits": {
+    "train": {
+      "rows": 1670,
+      "language_counts": {
+        "en-US": 835,
+        "es-MX": 835
+      },
+      "es_pct": 50.0,
+      "en_pct": 50.0,
+      "first_tool_counts": {
+        "list_today_tasks": 471,
+        "get_workspace_snapshot": 417,
+        "NO_TOOL": 281,
+        "list_calendar_events": 174,
+        "create_action_plan": 99,
+        "create_task": 94,
+        "get_weather": 81,
+        "add_subtasks_to_task": 52,
+        "propose_calendar_changes": 1
+      },
+      "multi_read_blocks": 471,
+      "canonical_read_order_pct": 100.0,
+      "p_empty_list_today_tasks": 0.0898,
+      "nested_json_all_turns": {
+        "propose_calendar_changes": 323,
+        "create_action_plan": 99,
+        "propose_workspace_changes": 335
+      },
+      "nested_json_all_turns_total": 757,
+      "create_action_plan_low_priority": 84,
+      "rare_ws_ops": {
+        "delete_list": 23,
+        "merge_tasks": 30,
+        "delete_task": 43,
+        "convert_to_routine": 29,
+        "reorder_tasks": 26,
+        "update_list": 53
+      },
+      "cal_ops": {
+        "create_event": 144,
+        "update_event": 81,
+        "delete_event": 63,
+        "link_task": 60
+      },
+      "lexical_diversity": {
+        "train_records": 1670,
+        "user_opener_max_share": 0.009,
+        "top_user_opener": "qué listas activas tengo",
+        "top_user_opener_count": 15,
+        "assistant_opener_max_share": 0.0096,
+        "top_assistant_opener": "agregué 3 subtareas a",
+        "top_assistant_opener_count": 16,
+        "user_distinct_1": 0.1888,
+        "user_distinct_2": 0.5932,
+        "assistant_distinct_1": 0.1269,
+        "assistant_distinct_2": 0.4841,
+        "combined_distinct_1": 0.109,
+        "combined_distinct_2": 0.4668,
+        "max_template_cluster_share": 0.009,
+        "top_template_cluster": "¿qué listas activas tengo ahora mismo para el proyecto #<n>? perfecto, mueve esa tarea a archivo y renombra archivo a entregados.",
+        "top_template_cluster_count": 15,
+        "errors": []
+      }
+    },
+    "valid": {
+      "rows": 196,
+      "language_counts": {
+        "en-US": 99,
+        "es-MX": 97
+      },
+      "es_pct": 49.5,
+      "en_pct": 50.5,
+      "first_tool_counts": {
+        "list_today_tasks": 67,
+        "get_workspace_snapshot": 41,
+        "NO_TOOL": 31,
+        "create_action_plan": 26,
+        "list_calendar_events": 26,
+        "get_weather": 4,
+        "add_subtasks_to_task": 1
+      },
+      "multi_read_blocks": 65,
+      "canonical_read_order_pct": 100.0,
+      "p_empty_list_today_tasks": 0.0735,
+      "nested_json_all_turns": {
+        "propose_workspace_changes": 39,
+        "create_action_plan": 26,
+        "propose_calendar_changes": 47
+      },
+      "nested_json_all_turns_total": 112,
+      "create_action_plan_low_priority": 16,
+      "rare_ws_ops": {
+        "delete_list": 3,
+        "merge_tasks": 7,
+        "delete_task": 4,
+        "convert_to_routine": 5,
+        "reorder_tasks": 5,
+        "update_list": 5
+      },
+      "cal_ops": {
+        "create_event": 30,
+        "delete_event": 9,
+        "update_event": 7,
+        "link_task": 3
+      },
+      "lexical_diversity": {
+        "train_records": 196,
+        "user_opener_max_share": 0.0102,
+        "top_user_opener": "arma un plan de",
+        "top_user_opener_count": 2,
+        "assistant_opener_max_share": 0.0408,
+        "top_assistant_opener": "tu plan de 3",
+        "top_assistant_opener_count": 8,
+        "user_distinct_1": 0.4088,
+        "user_distinct_2": 0.8356,
+        "assistant_distinct_1": 0.3041,
+        "assistant_distinct_2": 0.6995,
+        "combined_distinct_1": 0.2567,
+        "combined_distinct_2": 0.6778,
+        "max_template_cluster_share": 0.0051,
+        "top_template_cluster": "don't pull up my calendar—i'm just annoyed my sister expects me to rearrange my whole weekend at the last second.",
+        "top_template_cluster_count": 1,
+        "errors": [
+          "user_opener_cap_exceeded:'arma un plan de'(2/196=1.020%>1.0%)",
+          "assistant_opener_cap_exceeded:'tu plan de 3'(8/196=4.082%>1.0%)"
+        ]
+      }
+    },
+    "test_ood": {
+      "rows": 416,
+      "language_counts": {
+        "en-US": 221,
+        "es-MX": 195
+      },
+      "es_pct": 46.9,
+      "en_pct": 53.1,
+      "first_tool_counts": {
+        "list_today_tasks": 127,
+        "get_workspace_snapshot": 96,
+        "NO_TOOL": 88,
+        "list_calendar_events": 51,
+        "create_action_plan": 27,
+        "get_weather": 21,
+        "create_task": 5,
+        "add_subtasks_to_task": 1
+      },
+      "multi_read_blocks": 146,
+      "canonical_read_order_pct": 100.0,
+      "p_empty_list_today_tasks": 0.2171,
+      "nested_json_all_turns": {
+        "propose_calendar_changes": 106,
+        "propose_workspace_changes": 71,
+        "create_action_plan": 27
+      },
+      "nested_json_all_turns_total": 204,
+      "create_action_plan_low_priority": 17,
+      "rare_ws_ops": {
+        "delete_list": 5,
+        "merge_tasks": 12,
+        "delete_task": 8,
+        "convert_to_routine": 14,
+        "reorder_tasks": 13,
+        "update_list": 6
+      },
+      "cal_ops": {
+        "create_event": 57,
+        "update_event": 20,
+        "link_task": 19,
+        "delete_event": 14
+      },
+      "lexical_diversity": {
+        "train_records": 416,
+        "user_opener_max_share": 0.0048,
+        "top_user_opener": "aparta 45 minutos hoy",
+        "top_user_opener_count": 2,
+        "assistant_opener_max_share": 0.0192,
+        "top_assistant_opener": "your 3 task plan",
+        "top_assistant_opener_count": 8,
+        "user_distinct_1": 0.3163,
+        "user_distinct_2": 0.744,
+        "assistant_distinct_1": 0.238,
+        "assistant_distinct_2": 0.6375,
+        "combined_distinct_1": 0.1956,
+        "combined_distinct_2": 0.6026,
+        "max_template_cluster_share": 0.0024,
+        "top_template_cluster": "it feels like a personal thunderstorm in my chest today, so please don't suggest tasks or touch my schedule.",
+        "top_template_cluster_count": 1,
+        "errors": [
+          "assistant_opener_cap_exceeded:'your 3 task plan'(8/416=1.923%>1.0%)"
+        ]
+      }
+    }
+  }
+}

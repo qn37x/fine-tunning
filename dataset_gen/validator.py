@@ -8,12 +8,15 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from dataset_gen.contracts import (
     CALENDAR_OPS,
     CALENDAR_PROVIDERS,
+    CANONICAL_READ_ORDER,
+    CANONICAL_READ_RANK,
     MODEL_PROFILE,
     TOOL_ALLOWED_ARGS,
     TOOL_REQUIRED_ARGS,
@@ -445,7 +448,7 @@ def _validate_tasks_json(raw_value: Any, prefix: str, errors: list[str]) -> None
             errors.append(f"{prefix}: tasksJSON[{idx}].title must be a non-empty string")
         if not isinstance(task["emoji"], str) or not task["emoji"].strip():
             errors.append(f"{prefix}: tasksJSON[{idx}].emoji must be a non-empty string")
-        if task["priority"] not in VALID_PRIORITIES:
+        if not isinstance(task["priority"], str) or task["priority"] not in VALID_PRIORITIES:
             errors.append(
                 f"{prefix}: tasksJSON[{idx}].priority {task['priority']!r} not in {VALID_PRIORITIES}"
             )
@@ -498,6 +501,33 @@ def _validate_operations_json(raw_value: Any, prefix: str, errors: list[str]) ->
             errors.append(
                 f"{prefix}: operations_json[{idx}] ({op_name}) unexpected keys: {sorted(extra)}"
             )
+        if "priority" in op_obj:
+            prio = op_obj["priority"]
+            if not isinstance(prio, str) or prio not in VALID_PRIORITIES:
+                errors.append(
+                    f"{prefix}: operations_json[{idx}] ({op_name}) priority {prio!r} not in {VALID_PRIORITIES}"
+                )
+
+
+def _parse_iso_datetime(
+    value: Any,
+    *,
+    field_name: str,
+    prefix: str,
+    errors: list[str],
+) -> datetime | None:
+    """Parse an ISO-8601 date/time string or record a validation error."""
+    if not isinstance(value, str) or not value.strip():
+        errors.append(f"{prefix} {field_name} must be a non-empty ISO-8601 string")
+        return None
+    raw = value.strip()
+    if raw.endswith(("Z", "z")):
+        raw = raw[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError as exc:
+        errors.append(f"{prefix} {field_name} {value!r} is not valid ISO-8601: {exc}")
+        return None
 
 
 def _validate_calendar_operations_json(raw_value: Any, prefix: str, errors: list[str]) -> None:
@@ -537,6 +567,31 @@ def _validate_calendar_operations_json(raw_value: Any, prefix: str, errors: list
             errors.append(
                 f"{prefix}: operations_json[{idx}] ({op_name}) unexpected keys: {sorted(extra)}"
             )
+        if op_name in ("create_event", "update_event"):
+            op_prefix = f"{prefix}: operations_json[{idx}] ({op_name})"
+            start_dt = (
+                _parse_iso_datetime(
+                    op_obj["startISO"], field_name="startISO", prefix=op_prefix, errors=errors
+                )
+                if "startISO" in op_obj
+                else None
+            )
+            end_dt = (
+                _parse_iso_datetime(
+                    op_obj["endISO"], field_name="endISO", prefix=op_prefix, errors=errors
+                )
+                if "endISO" in op_obj
+                else None
+            )
+            if start_dt is not None and end_dt is not None:
+                if (start_dt.tzinfo is None) != (end_dt.tzinfo is None):
+                    errors.append(
+                        f"{op_prefix} startISO and endISO must both include or both omit timezone info"
+                    )
+                elif not (start_dt < end_dt):
+                    errors.append(
+                        f"{op_prefix} startISO ({op_obj['startISO']!r}) must be strictly before endISO ({op_obj['endISO']!r})"
+                    )
 
 
 def _validate_tool_call(
@@ -684,6 +739,50 @@ def _resolve_persona(
     persona = prompt_persona or valid_meta
     is_warm = (prompt_persona == "warm") or (valid_meta == "warm")
     return persona, is_warm
+
+
+def check_canonical_read_order(messages: list[Any]) -> list[str]:
+    """Verify contiguous read-tool calls within each user turn follow CANONICAL_READ_RANK."""
+    errors: list[str] = []
+    block_reads: list[str] = []
+
+    def _flush() -> None:
+        if len(block_reads) >= 2:
+            ranks = [CANONICAL_READ_RANK[name] for name in block_reads]
+            if ranks != sorted(ranks):
+                errors.append(
+                    f"non_canonical_read_order: {' -> '.join(block_reads)} "
+                    f"(expected order {list(CANONICAL_READ_ORDER)})"
+                )
+        block_reads.clear()
+
+    for msg in messages[1:]:
+        if not isinstance(msg, dict):
+            _flush()
+            continue
+        role = msg.get("role")
+        if role == "user":
+            _flush()
+        elif role == "assistant":
+            tool_calls = msg.get("tool_calls")
+            if isinstance(tool_calls, list) and tool_calls:
+                for tc in tool_calls:
+                    if not isinstance(tc, dict):
+                        _flush()
+                        continue
+                    fn = tc.get("function")
+                    fn_name = fn.get("name") if isinstance(fn, dict) else None
+                    if isinstance(fn_name, str) and fn_name in CANONICAL_READ_RANK:
+                        block_reads.append(fn_name)
+                    else:
+                        _flush()
+            else:
+                _flush()
+        elif role != "tool":
+            _flush()
+
+    _flush()
+    return errors
 
 
 def validate_record(
@@ -871,6 +970,8 @@ def validate_record(
         errors.append("Conversation must include at least 1 user message")
     if pending_tool_call is not None:
         errors.append(f"Unanswered tool_call_id {pending_tool_call[0]!r} at end of conversation")
+
+    errors.extend(check_canonical_read_order(messages))
 
     last_msg = messages[-1]
     if not isinstance(last_msg, dict) or last_msg.get("role") != "assistant" or "tool_calls" in last_msg:

@@ -15,7 +15,7 @@ on:
       version_tag:
         description: "Dataset/model version tag"
         required: true
-        default: "v4"
+        default: "v1"
         type: string
       q_group_size:
         description: "MLX 4-bit quantization group size (64 default; 32 for tighter precision)"
@@ -28,7 +28,7 @@ on:
       eval_dataset:
         description: "OOD JSONL dataset for greedy 4-bit MLX vs BF16 parity gate"
         required: true
-        default: "generated/v4_1/exports/stage1_text_test_ood_mlx.jsonl"
+        default: "generated/v1/exports/stage1_text_test_ood_mlx.jsonl"
         type: string
       bf16_benchmark_json:
         description: "Optional JSON with BF16 baseline metrics (schema_pct, first_tool_pct, nested_json_pct); auto-loads bf16_benchmark_ood.json from merged HF repo if empty"
@@ -152,6 +152,7 @@ jobs:
               --max-drop-schema-pp 1.5 \
               --max-drop-first-tool-pp 2.0 \
               --max-drop-nested-json-pp 2.5 \
+              --save-predictions "parity_reports/mlx_4bit_preds_${SIZE}_${VERSION_TAG}_g${Q_GROUP_SIZE}.jsonl" \
               --report-out "${REPORT_PATH}"
 
             cp "${REPORT_PATH}" "${OUT_DIR}/mlx_4bit_parity_report.json"
@@ -209,7 +210,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mlx-4bit-parity-reports-${{ inputs.version_tag }}-g${{ inputs.q_group_size }}
-          path: parity_reports/*.json
+          path: |
+            parity_reports/*.json
+            parity_reports/*.jsonl
           if-no-files-found: ignore
 
       - name: Upload 4-bit MLX bundles to Cloudflare R2 (optional)

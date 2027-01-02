@@ -23,7 +23,12 @@ from dataset_gen import (
     get_generation_json_schema,
     get_system_prompt,
 )
-from dataset_gen.contracts import _op_spec
+from dataset_gen.contracts import (
+    CANONICAL_READ_ORDER,
+    CANONICAL_READ_RANK,
+    READ_ORDER_RULE,
+    _op_spec,
+)
 
 
 class ModelProfileTests(unittest.TestCase):
@@ -402,18 +407,18 @@ class ConstantsTests(unittest.TestCase):
 
 class SystemPromptTests(unittest.TestCase):
     EXPECTED_SHA256 = {
-        ("neblii", "companion", "English"): "8f11e69a5b5ab0f7fa83a3047841c81703b24a560333b7c3c1fb3ed7be8cfe8e",
-        ("neblii", "companion", "Spanish"): "a97432156f6fe3670ff957e5b69ac80eeff3d71750efcdecbc7a92c667bab3dd",
-        ("neblii", "strategist", "English"): "5b7cf3e87815ed6a648e73b4140ae9748d557182771389052fc1b0a26255e69a",
-        ("neblii", "strategist", "Spanish"): "bf903ab007d5c45130933b976480262f549a993e9ee59acca2c32921f2f89d33",
-        ("neblii", "warm", "English"): "2dcb08051a0c7cfd1d4950acef80944cac6ae5ddca25dc563d54b2bf68d56fd1",
-        ("neblii", "warm", "Spanish"): "967209c654da8211a317cc492e06dcf0c323dfb2aa2730cd9a102e972792bc59",
-        ("livii", "companion", "English"): "ba97616b981f567880113cf4c3a2973a9cc43944ea0631b1db7e0b8758bf22fb",
-        ("livii", "companion", "Spanish"): "9a3ef21a829a2586eaf23a44b1d3272b644761ab825cfb76c71c09d86cd33490",
-        ("livii", "strategist", "English"): "50cf94c8afb4586bd99431811054969144cd27f2b503344af899327ab7371fd1",
-        ("livii", "strategist", "Spanish"): "89b2e279c16ce6bcd504595351df3855a25ceec11b0143ec4c0dca9e20c9d7db",
-        ("livii", "warm", "English"): "2cf128af9ae79b6e44f14fb11bd81b462d7cb74bfc71e03dc802741d26d9841c",
-        ("livii", "warm", "Spanish"): "fd265c1aaad3987fb56321400f676fb55107fe049344f105c00557dda3090dbc",
+        ("neblii", "companion", "English"): "cdb45e8de93b97c6fa61fa82dc4adea973f6eb399270bad05e2ed8eb0fa548c9",
+        ("neblii", "companion", "Spanish"): "c096a90fad395b08c7962f02fe731f096d59f0770443c9c83ec78f6e9702f0e2",
+        ("neblii", "strategist", "English"): "db1aee006c2b5b85e4126646e70c30feff38d7397df547e932bc0f0851197dbd",
+        ("neblii", "strategist", "Spanish"): "9c16798435f5d52be50a6de0f1d0ad267a59b5ace94b97cf486581409f3d875a",
+        ("neblii", "warm", "English"): "75145f2cc8d49c43f3942b20f541c5e74a0c2e3acdc7b0c0e733fa40233c05a8",
+        ("neblii", "warm", "Spanish"): "b704099a628bee73f78ce70f5cf187d8192a6949044b64d90baf672ead781dbd",
+        ("livii", "companion", "English"): "3eb9c9505d93be28f10af49a23be11af284c5ea44e0e37fae7595ae5053ce86e",
+        ("livii", "companion", "Spanish"): "af992918c5c3cdf70e34d34e29c48f3d370a75c7a5d38c8ad883dfdf86d5e0c8",
+        ("livii", "strategist", "English"): "8b416df4120c9403144d00c03914fc2f8c9888fdf272195bfa95eb1c50bd0e71",
+        ("livii", "strategist", "Spanish"): "1088ab92801f84b3d4aab1578ab2735137e478706813eb193c8bbc664732614a",
+        ("livii", "warm", "English"): "c04fdd0e3df55741cc8d4ca92ba5e185017357418e73a8f5a98791773002599d",
+        ("livii", "warm", "Spanish"): "7169e315479b771f880f2b0c3c40bf643561024ba8beba69bd8cdfa7cd35151a",
         ("livii-strict", "companion", "English"): "9508d3390ab1018f758a1d7efa24b0058374ff20942c3ace7b23b8cc3ddd9f21",
         ("livii-strict", "companion", "Spanish"): "d7e7163e566bb101b77b5b0eb6ce35885c67601418dab32e0820a557e0cfc0d8",
         ("livii-strict", "strategist", "English"): "3165a31aa12b5f313095bd6fa909db4db1e8a70d7a61ae6d63500bdb477e4c5e",
@@ -444,12 +449,12 @@ class SystemPromptTests(unittest.TestCase):
         warm_en = get_system_prompt("warm", "English", brand="neblii")
         warm_es = get_system_prompt("warm", "Spanish", brand="neblii")
 
-        self.assertEqual(len(comp_en), 2162)
-        self.assertEqual(len(comp_es), 2162)
-        self.assertEqual(len(strat_en), 1368)
-        self.assertEqual(len(strat_es), 1368)
-        self.assertEqual(len(warm_en), 925)
-        self.assertEqual(len(warm_es), 925)
+        self.assertEqual(len(comp_en), 2394)
+        self.assertEqual(len(comp_es), 2394)
+        self.assertEqual(len(strat_en), 1558)
+        self.assertEqual(len(strat_es), 1558)
+        self.assertEqual(len(warm_en), 1115)
+        self.assertEqual(len(warm_es), 1115)
 
         self.assertIn("device language (English)", comp_en)
         self.assertIn("device language (Spanish)", comp_es)
@@ -470,10 +475,39 @@ class SystemPromptTests(unittest.TestCase):
             for p in (comp, strat, warm):
                 self.assertIn("Livii", p)
                 self.assertNotIn("Neblii", p)
+                self.assertIn("READ ORDER:", p)
+                self.assertIn(READ_ORDER_RULE, p)
+                idx_ws = p.index("get_workspace_snapshot")
+                idx_today = p.index("list_today_tasks")
+                idx_cal = p.index("list_calendar_events")
+                idx_wx = p.index("get_weather")
+                self.assertLess(idx_ws, idx_today)
+                self.assertLess(idx_today, idx_cal)
+                self.assertLess(idx_cal, idx_wx)
             self.assertIn("If a tool returns an error or empty result, report it honestly", comp)
+            self.assertIn("(in that exact order)", comp)
+            self.assertIn("after agenda reads", comp)
             self.assertIn("reopen", comp)
             self.assertIn("If critical details are missing, ask one brief clarifying question", strat)
             self.assertIn("If a tool fails, report it calmly", warm)
+
+    def test_canonical_read_order_constants(self) -> None:
+        self.assertEqual(
+            CANONICAL_READ_ORDER,
+            ("get_workspace_snapshot", "list_today_tasks", "list_calendar_events", "get_weather"),
+        )
+        self.assertEqual(
+            CANONICAL_READ_RANK,
+            {
+                "get_workspace_snapshot": 0,
+                "list_today_tasks": 1,
+                "list_calendar_events": 2,
+                "get_weather": 3,
+            },
+        )
+        self.assertTrue(READ_ORDER_RULE.startswith("READ ORDER:"))
+        for tool_name in CANONICAL_READ_ORDER:
+            self.assertIn(tool_name, READ_ORDER_RULE)
 
     def test_livii_strict_matches_orbitoa_builder_verbatim(self) -> None:
         for lang in ("English", "Spanish"):
@@ -631,7 +665,7 @@ class GapScenariosAndSchemaTests(unittest.TestCase):
             "media_batched_map_reduce": ("companion", ("create_action_plan",)),
             "calendar_scheduling": ("companion", ("list_today_tasks", "list_calendar_events", "create_task")),
             "calendar_mutations": ("companion", ("list_calendar_events", "propose_calendar_changes")),
-            "weather_aware_planning": ("companion", ("get_weather", "list_calendar_events", "propose_calendar_changes")),
+            "weather_aware_planning": ("companion", ("list_calendar_events", "get_weather", "propose_calendar_changes")),
             "calendar_weather_errors": ("companion", ("list_calendar_events",)),
         }
         for tag, meta in GAP_SCENARIOS.items():
@@ -641,6 +675,8 @@ class GapScenariosAndSchemaTests(unittest.TestCase):
             self.assertEqual(meta["persona"], expected_persona, tag)
             seq = tuple(meta["recommended_tool_sequence"])
             self.assertEqual(seq, expected_seq, tag)
+            read_ranks = [CANONICAL_READ_RANK[t] for t in seq if t in CANONICAL_READ_RANK]
+            self.assertEqual(read_ranks, sorted(read_ranks), f"{tag} read sequence violates canonical order: {seq}")
             for tool_name in seq:
                 self.assertIn(tool_name, TOOL_SPECS_BY_NAME, f"{tag} unknown tool {tool_name}")
             self.assertIsInstance(meta["target_gap_notes"], str)

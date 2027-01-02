@@ -1,0 +1,138 @@
+{
+  "v4_1_bf16_2b": {
+    "model_repo": "qn37x/livii-qwen35-2b-v4-1-merged",
+    "dataset": "generated/v4_1/exports/stage1_text_test_ood_mlx.jsonl",
+    "rows": 355,
+    "schema_pct": 98.03,
+    "first_tool_pct": 81.99,
+    "nested_json_pct": 93.87,
+    "no_tool_fp_pct": 2.41,
+    "concise_pct": 99.44,
+    "avg_latency_s": 14.791,
+    "avg_tokens": 286.2,
+    "train_loss": 0.5693,
+    "eval_loss": 0.6487,
+    "slices": {
+      "calendar_ops": "162/162 (100.0%)",
+      "weather": "52/52 (100.0%)",
+      "multi_turn": "4/4 (100.0%)",
+      "rare_ws_ops": "37/41 (90.2%)",
+      "cross_language": "1/1 (100.0%)",
+      "tool_error_recovery": "20/20 (100.0%)",
+      "prompt_injection": "2/2 (100.0%)"
+    },
+    "top_errors": [
+      [
+        "wrong_first_tool:list_today_tasks->list_calendar_events",
+        16
+      ],
+      [
+        "wrong_first_tool:list_calendar_events->list_today_tasks",
+        14
+      ],
+      [
+        "invalid_nested_json:propose_calendar_changes",
+        6
+      ],
+      [
+        "wrong_first_tool:get_workspace_snapshot->list_calendar_events",
+        5
+      ],
+      [
+        "wrong_first_tool:list_today_tasks->create_task",
+        2
+      ],
+      [
+        "wrong_first_tool:list_today_tasks->get_weather",
+        2
+      ],
+      [
+        "verbosity_or_markdown",
+        2
+      ],
+      [
+        "no_tool_fp:get_workspace_snapshot",
+        2
+      ],
+      [
+        "wrong_first_tool:list_today_tasks->get_workspace_snapshot",
+        2
+      ],
+      [
+        "wrong_first_tool:get_weather->list_today_tasks",
+        2
+      ]
+    ]
+  },
+  "v4_1_bf16_4b": {
+    "model_repo": "qn37x/livii-qwen35-4b-v4-1-merged",
+    "rows": 355,
+    "schema_pct": 99.72,
+    "first_tool_pct": 83.46,
+    "nested_json_pct": 98.15,
+    "no_tool_fp_pct": 1.2,
+    "concise_pct": 99.44,
+    "avg_latency_s": 8.7,
+    "avg_tokens": 128.6,
+    "train_loss": 0.4821,
+    "eval_loss": 0.545,
+    "slices": {
+      "rare_ws_ops": "40/41 (97.6%)"
+    }
+  },
+  "v4_1_mlx4_2b_g64": {
+    "run_id": 53068743436,
+    "passed": false,
+    "schema_pct": 100.0,
+    "first_tool_pct": 78.31,
+    "first_tool_drop_pp": 3.68,
+    "nested_json_pct": 100.0,
+    "nested_json_total": 16,
+    "no_tool_fp_pct": 4.82,
+    "avg_latency_s": 5.759
+  },
+  "v4_1_mlx4_2b_g32": {
+    "run_id": 53073008768,
+    "passed": false,
+    "schema_pct": 99.72,
+    "first_tool_pct": 78.68,
+    "first_tool_drop_pp": 3.31,
+    "nested_json_pct": 92.31,
+    "nested_json_total": 13,
+    "no_tool_fp_pct": 3.61,
+    "avg_latency_s": 6.266
+  },
+  "v4_1_mlx4_4b_g64": {
+    "run_id": 53087683191,
+    "passed": true,
+    "schema_pct": 100.0,
+    "first_tool_pct": 84.93,
+    "first_tool_drop_pp": -1.47,
+    "nested_json_pct": 100.0,
+    "nested_json_total": 10,
+    "no_tool_fp_pct": 1.2,
+    "avg_latency_s": 15.334
+  },
+  "raw_flip_transcripts_note": "Historical CI artifacts (runs 53068743436/53073008768/53087683191) stored aggregate parity JSON only without per-row generations; Livii v1 eval_mlx_4bit_parity.py adds --save-predictions and --bf16-predictions for direct per-row flip diffs.",
+  "v4_2_exact_tokenizer_baseline": {
+    "rows": 2160,
+    "train": 1540,
+    "valid": 200,
+    "test_ood": 420,
+    "jinja_crashes": 0,
+    "empty_think": 0,
+    "trunc_gt_4096": 0,
+    "max_exact_tokens": 3309,
+    "p95_exact_tokens": 2643,
+    "p99_exact_tokens": 2988,
+    "max_cross_split_cosine": 0.4061,
+    "cosine_leaks_ge_040": 1,
+    "p_empty_list_today_tasks": 0.0918,
+    "train_distinct_1": 0.176,
+    "train_distinct_2": 0.51,
+    "train_top_asst_4g": "agregué 3 subtareas a (18x = 1.17%)",
+    "train_top_user_4g": "cómo pinta el clima (20x = 1.30%)",
+    "valid_top_asst_4g": "tu plan de 3 (5x = 2.50%)",
+    "test_ood_top_asst_4g": "tu plan de 3 (5x = 1.19%)"
+  }
+}
