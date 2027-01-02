@@ -646,6 +646,94 @@ class TestVerifyV1ReleaseGate(unittest.TestCase):
             self.assertFalse(report.checks["p_empty_list_today_tasks_ok"])
             self.assertFalse(report.checks["dpo_pairs_ok"])
 
+    def test_collect_jsonl_files_excludes_dpo_when_scanning_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_p = root / "stage1_text_train_mlx.jsonl"
+            valid_p = root / "stage1_text_valid_mlx.jsonl"
+            dpo_p = root / "stage1_text_dpo_pairs.jsonl"
+            sub_dpo_p = root / "nested" / "custom_dpo_eval.jsonl"
+            sub_dpo_p.parent.mkdir(parents=True, exist_ok=True)
+            for p in (train_p, valid_p, dpo_p, sub_dpo_p):
+                p.write_text("{}\n", encoding="utf-8")
+
+            scanned = release_gate_v1.collect_jsonl_files([root])
+            self.assertEqual(scanned, [train_p, valid_p])
+
+            # Explicit DPO file path or exclude_dpo=False includes DPO files
+            explicit = release_gate_v1.collect_jsonl_files([dpo_p])
+            self.assertEqual(explicit, [dpo_p])
+            all_files = release_gate_v1.collect_jsonl_files([root], exclude_dpo=False)
+            self.assertEqual(all_files, [sub_dpo_p, dpo_p, train_p, valid_p])
+
+    def test_release_gate_rejects_dpo_with_equal_first_assistant_turn(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tpl_p = root / "chat_template.jinja"
+            tpl_p.write_text(MINIMAL_QWEN_TEMPLATE, encoding="utf-8")
+            tok_p = root / "tokenizer.json"
+            tok_p.write_text("{}", encoding="utf-8")
+
+            train_p = root / "stage1_text_train_mlx.jsonl"
+            dpo_p = root / "stage1_text_dpo_pairs.jsonl"
+            train_p.write_text(
+                json.dumps(_make_export_row("Organiza mis pendientes de hoy")) + "\n",
+                encoding="utf-8",
+            )
+
+            # chosen != rejected overall, but chosen[0] == rejected[0] (both assistant turns)
+            shared_first_tc = _tc("c1", "list_today_tasks", json.dumps({}))
+            shared_first_tr = _tr(
+                "c1",
+                "list_today_tasks",
+                {"date": "2026-03-10", "currentTimeISO": "2026-03-10T09:00:00-06:00", "taskCount": 0, "tasks": []},
+            )
+            bad_dpo_same_first = {
+                "prompt": [
+                    {"role": "system", "content": _sys_prompt("companion", "English")},
+                    {"role": "user", "content": "Check my tasks today."},
+                ],
+                "chosen": [
+                    shared_first_tc,
+                    shared_first_tr,
+                    {"role": "assistant", "content": "You have no tasks today."},
+                ],
+                "rejected": [
+                    shared_first_tc,
+                    shared_first_tr,
+                    {"role": "assistant", "content": "You have five tasks today."},
+                ],
+            }
+            dpo_p.write_text(json.dumps(bad_dpo_same_first) + "\n", encoding="utf-8")
+
+            with mock.patch.object(release_gate_v1, "load_tokenizer_encoder", return_value=_DummyTokenizer()):
+                # Default directory scan must NOT ingest stage1_text_dpo_pairs.jsonl as SFT
+                scanned_sft = release_gate_v1.collect_jsonl_files([root])
+                self.assertEqual(scanned_sft, [train_p])
+
+                report = release_gate_v1.run_release_gate(
+                    scanned_sft,
+                    dpo_pairs=[dpo_p],
+                    tokenizer_json=tok_p,
+                    chat_template=tpl_p,
+                )
+
+            self.assertFalse(report.passed)
+            self.assertFalse(report.checks["dpo_pairs_ok"])
+            self.assertEqual(report.dpo_failures, 1)
+            self.assertTrue(
+                any("dpo_chosen_first_turn_equals_rejected" in e for e in report.errors),
+                report.errors,
+            )
+
+            # Full-conversation sides starting with shared system turn must NOT trigger first-turn rejection
+            self.assertFalse(
+                release_gate_v1._has_equal_first_assistant_turn(
+                    [{"role": "system", "content": "S"}, {"role": "assistant", "content": "A"}],
+                    [{"role": "system", "content": "S"}, {"role": "assistant", "content": "B"}],
+                )
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,11 +6,15 @@ on:
       - "generated/v1/**"
       - "dataset_gen/**"
       - "scripts/**"
+      - "notebooks/**"
+      - ".github/workflows/validate_v1_dataset.yml"
   pull_request:
     paths:
       - "generated/v1/**"
       - "dataset_gen/**"
       - "scripts/**"
+      - "notebooks/**"
+      - ".github/workflows/validate_v1_dataset.yml"
 
 jobs:
   qa-gate:
@@ -24,11 +28,41 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Cache Hugging Face artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-hf-qwen35-2b-v1
+          restore-keys: |
+            ${{ runner.os }}-hf-qwen35-2b-
+
       - name: Install validation dependencies
         run: pip install --no-cache-dir pyarrow pillow numpy pyyaml jinja2 tokenizers huggingface_hub
 
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests -v
+
+      - name: Validate Colab notebook JSON and Python cell AST syntax
+        run: |
+          python3 - <<'PY'
+          import ast
+          import json
+          from pathlib import Path
+
+          nb_path = Path("notebooks/livii_v1_lora_bf16_colab.ipynb")
+          nb = json.loads(nb_path.read_text(encoding="utf-8"))
+          assert isinstance(nb.get("cells"), list) and nb["cells"], "Notebook has no cells"
+          for idx, cell in enumerate(nb["cells"]):
+              if cell.get("cell_type") != "code":
+                  continue
+              src = "".join(cell.get("source", []))
+              cleaned = "\n".join(
+                  "" if line.lstrip().startswith(("!", "%")) else line
+                  for line in src.splitlines()
+              )
+              ast.parse(cleaned, filename=f"{nb_path}:cell_{idx}")
+          print(f"Notebook OK: {nb_path} ({len(nb['cells'])} cells)")
+          PY
 
       - name: Validate Livii v1 homogeneous MLX exports, read order, leakage, and DPO pairs
         run: |
@@ -38,5 +72,17 @@ jobs:
               generated/v1/exports/stage1_text_valid_mlx.jsonl \
               generated/v1/exports/stage1_text_test_ood_mlx.jsonl \
               --exports --check-leakage --check-read-order \
+              --dpo-pairs generated/v1/exports/stage1_text_dpo_pairs.jsonl
+          fi
+
+      - name: Run Livii v1 Release Gate (Qwen3.5-2B tokenizer & chat_template)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -d "generated/v1/exports" ]; then
+            python3 scripts/verify_v1_release_gate.py \
+              generated/v1/exports/stage1_text_train_mlx.jsonl \
+              generated/v1/exports/stage1_text_valid_mlx.jsonl \
+              generated/v1/exports/stage1_text_test_ood_mlx.jsonl \
               --dpo-pairs generated/v1/exports/stage1_text_dpo_pairs.jsonl
           fi

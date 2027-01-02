@@ -209,14 +209,18 @@ def resolve_contracts(contracts_mod: Any | None = None) -> dict[str, Any]:
             if isinstance(raw_tools, (set, frozenset, list, tuple)) and raw_tools:
                 allowed_tools = frozenset(str(x) for x in raw_tools)
 
-    workspace_ops = _normalize_ops_contract(
-        getattr(mod, "WORKSPACE_OPS", None) if mod is not None else None,
-        _DEFAULT_WORKSPACE_OPS,
-    )
-    calendar_ops = _normalize_ops_contract(
-        getattr(mod, "CALENDAR_OPS", None) if mod is not None else None,
-        _DEFAULT_CALENDAR_OPS,
-    )
+    raw_ws_ops = None
+    raw_cal_ops = None
+    if mod is not None:
+        raw_ws_ops = getattr(mod, "WORKSPACE_OP_SPECS", None)
+        if raw_ws_ops is None:
+            raw_ws_ops = getattr(mod, "WORKSPACE_OPS", None)
+        raw_cal_ops = getattr(mod, "CALENDAR_OP_SPECS", None)
+        if raw_cal_ops is None:
+            raw_cal_ops = getattr(mod, "CALENDAR_OPS", None)
+
+    workspace_ops = _normalize_ops_contract(raw_ws_ops, _DEFAULT_WORKSPACE_OPS)
+    calendar_ops = _normalize_ops_contract(raw_cal_ops, _DEFAULT_CALENDAR_OPS)
 
     raw_priorities = (
         (getattr(mod, "VALID_PRIORITIES", None) or getattr(mod, "ALLOWED_PRIORITIES", None))
@@ -294,6 +298,7 @@ class ParityGateResult:
     thresholds_pp: dict[str, float]
     failures: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    quality_floors: dict[str, float] = field(default_factory=dict)
 
 
 def parse_tool_call_args_for_jinja(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -770,6 +775,9 @@ def check_parity_gate(
     max_drop_first_tool_pp: float = MAX_DROP_FIRST_TOOL_PP,
     max_drop_nested_json_pp: float = MAX_DROP_NESTED_JSON_PP,
     min_nested_json_total: int = MIN_NESTED_JSON_TOTAL,
+    min_nested_json_pct: float | None = None,
+    max_no_tool_fp_pct: float | None = None,
+    min_order_agnostic_first_tool_pct: float | None = None,
 ) -> ParityGateResult:
     required_keys = ("schema_pct", "first_tool_pct", "nested_json_pct")
     missing = [k for k in required_keys if k not in bf16_baseline]
@@ -808,6 +816,26 @@ def check_parity_gate(
             f"(BF16={bf16_baseline['nested_json_pct']:.2f}%, MLX4={mlx_metrics.nested_json_pct:.2f}%)"
         )
 
+    quality_floors: dict[str, float] = {}
+    if min_nested_json_pct is not None:
+        quality_floors["min_nested_json_pct"] = min_nested_json_pct
+        if mlx_metrics.nested_json_pct < min_nested_json_pct:
+            failures.append(
+                f"Nested JSON parse {mlx_metrics.nested_json_pct:.2f}% < floor {min_nested_json_pct:.2f}%"
+            )
+    if max_no_tool_fp_pct is not None:
+        quality_floors["max_no_tool_fp_pct"] = max_no_tool_fp_pct
+        if mlx_metrics.no_tool_fp_pct > max_no_tool_fp_pct:
+            failures.append(
+                f"No-tool false positive rate {mlx_metrics.no_tool_fp_pct:.2f}% > ceiling {max_no_tool_fp_pct:.2f}%"
+            )
+    if min_order_agnostic_first_tool_pct is not None:
+        quality_floors["min_order_agnostic_first_tool_pct"] = min_order_agnostic_first_tool_pct
+        if mlx_metrics.order_agnostic_first_tool_pct < min_order_agnostic_first_tool_pct:
+            failures.append(
+                f"Order-agnostic 1st tool {mlx_metrics.order_agnostic_first_tool_pct:.2f}% < floor {min_order_agnostic_first_tool_pct:.2f}%"
+            )
+
     warnings: list[str] = []
     if mlx_metrics.nested_json_total < min_nested_json_total:
         warnings.append(
@@ -823,6 +851,7 @@ def check_parity_gate(
         thresholds_pp=thresholds,
         failures=failures,
         warnings=warnings,
+        quality_floors=quality_floors,
     )
 
 
@@ -1261,6 +1290,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-drop-schema-pp", type=float, default=MAX_DROP_SCHEMA_PP)
     parser.add_argument("--max-drop-first-tool-pp", type=float, default=MAX_DROP_FIRST_TOOL_PP)
     parser.add_argument("--max-drop-nested-json-pp", type=float, default=MAX_DROP_NESTED_JSON_PP)
+    parser.add_argument(
+        "--min-nested-json-pct",
+        type=float,
+        default=None,
+        help="Optional minimum absolute nested_json_pct quality floor.",
+    )
+    parser.add_argument(
+        "--max-no-tool-fp-pct",
+        type=float,
+        default=None,
+        help="Optional maximum absolute no_tool_fp_pct quality ceiling.",
+    )
+    parser.add_argument(
+        "--min-order-agnostic-first-tool-pct",
+        type=float,
+        default=None,
+        help="Optional minimum absolute order_agnostic_first_tool_pct quality floor.",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Optional row limit for smoke tests.")
     parser.add_argument(
         "--first-turn-only",
@@ -1324,6 +1371,9 @@ def main(argv: list[str] | None = None) -> int:
         max_drop_schema_pp=args.max_drop_schema_pp,
         max_drop_first_tool_pp=args.max_drop_first_tool_pp,
         max_drop_nested_json_pp=args.max_drop_nested_json_pp,
+        min_nested_json_pct=args.min_nested_json_pct,
+        max_no_tool_fp_pct=args.max_no_tool_fp_pct,
+        min_order_agnostic_first_tool_pct=args.min_order_agnostic_first_tool_pct,
     )
     flip_diffs = (
         compute_flip_diffs(bf16_preds, mlx_preds)

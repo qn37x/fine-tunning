@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fnmatch
 import json
 import re
 import sys
@@ -252,11 +253,15 @@ def compute_cross_split_cosine_leaks(
     return max_sim, leaks
 
 
-def collect_jsonl_files(paths: list[Path]) -> list[Path]:
+def collect_jsonl_files(paths: list[Path], *, exclude_dpo: bool = True) -> list[Path]:
+    """Collect JSONL files from paths, excluding *dpo*.jsonl when scanning directories by default."""
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
-            files.extend(sorted(p.rglob("*.jsonl")))
+            for fp in sorted(p.rglob("*.jsonl")):
+                if exclude_dpo and fnmatch.fnmatch(fp.name.lower(), "*dpo*.jsonl"):
+                    continue
+                files.append(fp)
         elif p.is_file():
             files.append(p)
         else:
@@ -290,6 +295,21 @@ def _render_and_count(
     return rendered, count_tokens(encoder, rendered)
 
 
+def _has_equal_first_assistant_turn(chosen: Any, rejected: Any) -> bool:
+    """Return True when both sides are non-empty assistant turn lists with identical turn[0]."""
+    return (
+        isinstance(chosen, list)
+        and isinstance(rejected, list)
+        and bool(chosen)
+        and bool(rejected)
+        and isinstance(chosen[0], dict)
+        and isinstance(rejected[0], dict)
+        and chosen[0].get("role") == "assistant"
+        and rejected[0].get("role") == "assistant"
+        and chosen[0] == rejected[0]
+    )
+
+
 def run_release_gate(
     files: list[Path],
     *,
@@ -309,7 +329,7 @@ def run_release_gate(
         tpl_src = patch_qwen35_no_think_template(tpl_src)
     template = build_jinja_template(tpl_src)
 
-    dpo_file_list = collect_jsonl_files(dpo_pairs) if dpo_pairs else []
+    dpo_file_list = collect_jsonl_files(dpo_pairs, exclude_dpo=False) if dpo_pairs else []
     report = GateReport(
         model_id=model_id,
         files_checked=len(files),
@@ -449,6 +469,8 @@ def run_release_gate(
                 continue
 
             dpo_errs = check_dpo_pair_record(dpo_row, is_export=True, check_read_order=True)
+            if _has_equal_first_assistant_turn(dpo_row.get("chosen"), dpo_row.get("rejected")):
+                dpo_errs.append("dpo_chosen_first_turn_equals_rejected")
             if dpo_errs:
                 report.dpo_failures += 1
                 for e in dpo_errs[:5]:
