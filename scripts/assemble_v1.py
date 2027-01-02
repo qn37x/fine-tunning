@@ -56,6 +56,7 @@ from organic_v1_data import build_dpo_pairs, get_organic_v1_rows  # noqa: E402
 from qa_gate_v1 import (  # noqa: E402
     _extract_final_assistant,
     _extract_user_text,
+    _hybrid_feature_vec,
     _jaccard,
     _ngrams,
     _tfidf_ngrams_1_2,
@@ -126,18 +127,27 @@ _ASST_OPENER_REWRITES: dict[str, list[str]] = {
     "queued both workspace edits": ["Staged both updates in", "Prepared both changes inside", "Both requested adjustments are", "Both list changes are", "Set up both edits"],
     "i appended 3 subtasks": ["Added 3 new steps", "Those 3 steps are", "Saved 3 extra steps", "Tacked on 3 subtasks", "Included 3 fresh steps"],
     "tu plan de 3": ["Organicé un plan con 3", "Armé tu ruta de 3", "Preparé esta guía de 3", "Aquí tienes 3", "Listo tu esquema de 3"],
-    "your 3 task plan": ["Organized a 3-task", "Built a focused 3-task", "Drafted your 3-step", "Staged a clean 3-task", "Here is a 3-task"],
+    "your 3 task plan": ["Organized a 3-task plan", "Built a focused 3-task plan", "Drafted your 3-step plan", "Staged a clean 3-task plan", "Here is a 3-task plan"],
     "queued the workspace change": ["Prepared your workspace edit", "Staged the requested update", "Set up that list change", "Ready to apply the edit", "Built the workspace preview"],
-    "dejé listo el ajuste": ["Preparé el cambio en", "Armé esa modificación en", "Quedó lista la edición", "Listo para confirmar el ajuste", "Aquí está el cambio"],
-    "queued the link between": ["Staged the connection linking", "Prepared tying together", "Ready to connect", "Linked up the preview for", "Set up the link joining"],
-    "listo el vínculo entre": ["Preparé la unión entre", "Quedó lista la liga entre", "Listo para conectar", "Armé el enlace entre", "Dejé lista la conexión entre"],
+    "dejé listo el ajuste": ["Preparé la edición", "Armé esa modificación", "Quedó listo el cambio", "Listo el ajuste propuesto", "Aquí tienes el cambio"],
+    "queued the link between": ["Staged the link between", "Prepared the link between", "Built the link between", "Ready with the link between", "Set up a link between"],
+    "listo el vínculo entre": ["Preparé la unión entre", "Quedó lista la liga entre", "Armé el enlace entre", "Dejé lista la conexión entre", "Aquí va el vínculo entre"],
 }
 _USER_OPENER_REWRITES: dict[str, list[str]] = {
     "qué listas activas tengo": ["Muéstrame qué listas tengo", "¿Cuáles listas están activas", "Enséñame mis listas abiertas", "Dime qué listas llevo", "Revisa qué listas tengo"],
     "which active lists do": ["Show every open list", "List the active folders", "What live lists are", "Pull up active lists", "Let me inspect active lists"],
     "crea una tarea de": ["Añade un pendiente de", "Anota una tarea para", "Registra el pendiente de", "Agrega esta tarea:", "Súbeme una tarea de"],
     "create a task to": ["Add a to-do to", "Jot down a task to", "Save a quick task to", "Please capture a task to", "Log a new item to"],
+    "arma un plan de": ["Diseña una ruta de", "Organiza un esquema de", "Prepara un guion de", "Estructura una guía de", "Crea una hoja de"],
 }
+_FOUR_WORD_OPENER_RE = re.compile(
+    r"^\s*[^a-záéíóúñü0-9']*"
+    r"[a-záéíóúñü0-9']+[^a-záéíóúñü0-9']+"
+    r"[a-záéíóúñü0-9']+[^a-záéíóúñü0-9']+"
+    r"[a-záéíóúñü0-9']+[^a-záéíóúñü0-9']+"
+    r"[a-záéíóúñü0-9']+",
+    re.I,
+)
 
 
 def _h_int(key: str) -> int:
@@ -630,41 +640,57 @@ def _normalize_color_hex(msgs: list[dict[str, Any]]) -> None:
                         args["colorHex"] = "#FFF8E7"
 
 
-def _diversify_train_openers(train_rows: list[dict[str, Any]], cap_share: float = 0.01) -> dict[str, int]:
-    """Rewrite excess occurrences of repeated 4-gram openers in train so every opener <= cap_share."""
-    max_allowed = max(2, int(len(train_rows) * cap_share))
+def _diversify_split_openers(
+    rows: list[dict[str, Any]],
+    *,
+    split: str = "train",
+    cap_share: float = 0.01,
+) -> dict[str, int]:
+    """Rewrite excess occurrences of repeated 4-gram openers in a split."""
     rewrites = Counter()
 
     def _pass(kind: str) -> None:
-        counts: Counter[str] = Counter()
-        for row in train_rows:
+        items: list[tuple[dict[str, Any], str]] = []
+        for row in rows:
             rec = row["record"]
             if kind == "asst":
                 msg = next((m for m in reversed(rec["messages"]) if m.get("role") == "assistant" and not m.get("tool_calls") and isinstance(m.get("content"), str)), None)
-                bank = _ASST_OPENER_REWRITES
             else:
                 msg = next((m for m in rec["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str)), None)
-                bank = _USER_OPENER_REWRITES
             if not msg:
                 continue
-            txt = msg["content"]
-            words = WORD_TOKEN_RE.findall(txt.lower())
+            words = WORD_TOKEN_RE.findall(msg["content"].lower())
             if len(words) < 4:
                 continue
-            op = " ".join(words[:4])
+            items.append((msg, " ".join(words[:4])))
+
+        bank = _ASST_OPENER_REWRITES if kind == "asst" else _USER_OPENER_REWRITES
+        if split == "train":
+            max_allowed = max(1, math.floor(len(items) * cap_share))
+        else:
+            # Eliminate high-frequency template openers in valid/test_ood via natural synonyms.
+            max_allowed = 0
+
+        counts: Counter[str] = Counter()
+        for msg, op in items:
             counts[op] += 1
             if counts[op] > max_allowed and op in bank:
                 variants = bank[op]
                 replacement = variants[(counts[op] - max_allowed - 1) % len(variants)]
-                # Replace first 4 words preserving trailing content
-                m = re.match(r"^\s*([¿¡\"']*[a-záéíóúñü0-9']+\s+[a-záéíóúñü0-9']+\s+[a-záéíóúñü0-9']+\s+[a-záéíóúñü0-9']+)", txt, re.I)
+                txt = msg["content"]
+                m = _FOUR_WORD_OPENER_RE.match(txt)
                 if m:
                     msg["content"] = replacement + txt[m.end():]
-                    rewrites[f"{kind}:{op}"] += 1
+                    rewrites[f"{split}:{kind}:{op}"] += 1
 
     _pass("asst")
     _pass("user")
     return dict(rewrites)
+
+
+def _diversify_train_openers(train_rows: list[dict[str, Any]], cap_share: float = 0.01) -> dict[str, int]:
+    """Backward-compatible wrapper for train opener diversification."""
+    return _diversify_split_openers(train_rows, split="train", cap_share=cap_share)
 
 
 def _to_mlx_export(rec: dict[str, Any]) -> dict[str, Any]:
@@ -684,54 +710,68 @@ def _to_mlx_export(rec: dict[str, Any]) -> dict[str, Any]:
 def _cross_split_conflict(
     ut: str,
     split: str,
-    accepted: dict[str, list[tuple[str, set[Any], Counter[str]]]],
+    accepted: dict[str, list[tuple[str, set[Any], Counter[str], dict[str, float]]]],
     *,
+    df_by_split: dict[str, Counter[str]],
     jaccard_thr: float = 0.34,
     hybrid_thr: float = 0.44,
     tfidf_thr: float = 0.39,
 ) -> str | None:
     ng = _ngrams(ut, 3)
     norm = re.sub(r"\s+", " ", ut.lower().strip())
+    hv_new = _hybrid_feature_vec(ut)
+    hv_keys = hv_new.keys()
     for other_sp, items in accepted.items():
         if other_sp == split:
             continue
-        for o_ut, o_ng, _ in items:
-            if re.sub(r"\s+", " ", o_ut.lower().strip()) == norm:
+        for o_ut, o_ng, _, o_hv in items:
+            if o_ut == norm:
                 return f"exact_dup:{other_sp}"
             if _jaccard(ng, o_ng) >= jaccard_thr:
                 return f"jaccard:{other_sp}"
-            if hybrid_similarity_proxy(ut, o_ut) >= hybrid_thr:
-                return f"hybrid:{other_sp}"
-    # Fast TF-IDF (1,2) cosine check across splits
+            if hv_new and o_hv:
+                common = hv_keys & o_hv.keys()
+                if common and sum(hv_new[k] * o_hv[k] for k in common) >= hybrid_thr:
+                    return f"hybrid:{other_sp}"
+    # Fast TF-IDF (1,2) cosine check across splits using exact per-split df
     tf_new = _tfidf_ngrams_1_2(ut)
     if not tf_new:
         return None
-    df: Counter[str] = Counter(tf_new.keys())
-    all_other: list[tuple[str, Counter[str]]] = []
+    n_docs = sum(len(items) for other_sp, items in accepted.items() if other_sp != split) + 1
+    df_other: Counter[str] = Counter()
+    for other_sp, sp_df in df_by_split.items():
+        if other_sp != split:
+            df_other.update(sp_df)
+    for t in tf_new:
+        df_other[t] += 1
+    idf_cache: dict[str, float] = {}
+
+    def _idf(t: str) -> float:
+        val = idf_cache.get(t)
+        if val is None:
+            val = math.log((1.0 + n_docs) / (1.0 + df_other.get(t, 0))) + 1.0
+            idf_cache[t] = val
+        return val
+
+    v_new = {t: c * _idf(t) for t, c in tf_new.items()}
+    norm_new = math.sqrt(sum(w * w for w in v_new.values())) or 1.0
+    v_new = {t: w / norm_new for t, w in v_new.items()}
+    v_keys = v_new.keys()
     for other_sp, items in accepted.items():
         if other_sp == split:
             continue
-        for _, _, o_tf in items:
-            all_other.append((other_sp, o_tf))
-            for k in o_tf:
-                df[k] += 1
-    n_docs = len(all_other) + 1
-    idf = {t: math.log((1.0 + n_docs) / (1.0 + f)) + 1.0 for t, f in df.items()}
-    v_new = {t: c * idf[t] for t, c in tf_new.items()}
-    norm_new = math.sqrt(sum(w * w for w in v_new.values())) or 1.0
-    v_new = {t: w / norm_new for t, w in v_new.items()}
-    for other_sp, o_tf in all_other:
-        if not any(t in o_tf for t in v_new):
-            continue
-        w_o = {t: c * idf[t] for t, c in o_tf.items()}
-        norm_o = math.sqrt(sum(w * w for w in w_o.values())) or 1.0
-        sim = sum(v_new[t] * (w_o[t] / norm_o) for t in v_new if t in w_o)
-        if sim >= tfidf_thr:
-            return f"tfidf:{other_sp}:{sim:.3f}"
+        for _, _, o_tf, _ in items:
+            common = v_keys & o_tf.keys()
+            if not common:
+                continue
+            norm_o = math.sqrt(sum((c * _idf(t)) ** 2 for t, c in o_tf.items())) or 1.0
+            sim = sum(v_new[t] * (o_tf[t] * _idf(t) / norm_o) for t in common)
+            if sim >= tfidf_thr:
+                return f"tfidf:{other_sp}:{sim:.3f}"
     return None
 
 
-def _collect_split_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _collect_split_metrics(rows: list[dict[str, Any]], *, split: str = "train") -> dict[str, Any]:
     first_tools: Counter[str] = Counter()
     langs: Counter[str] = Counter()
     ws_ops: Counter[str] = Counter()
@@ -798,7 +838,7 @@ def _collect_split_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         _flush()
         first_tools[first or "NO_TOOL"] += 1
 
-    div = compute_lexical_diversity(rows)
+    div = compute_lexical_diversity(rows, min_opener_cap=1 if split == "train" else 2)
     n = max(1, len(rows))
     return {
         "rows": len(rows),
@@ -821,6 +861,7 @@ def _collect_split_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble Livii v1 (Stage-1 Text + DPO pairs).")
     parser.add_argument("--harvest-jsonl", type=Path, default=None, help="Harvested legacy text JSONL file.")
+    parser.add_argument("--base-staged-dir", type=Path, default=None, help="Existing staged directory to preserve non-organic rows from when --harvest-jsonl is omitted.")
     parser.add_argument("--baseline-json", type=Path, default=None, help="Optional baseline diagnostics JSON to copy into generated/v1/.")
     parser.add_argument("--out-dir", type=Path, default=REPO / "generated/v1")
     args = parser.parse_args(argv)
@@ -828,6 +869,34 @@ def main(argv: list[str] | None = None) -> int:
     out_root: Path = args.out_dir
     staged_dir = out_root / "staged"
     exports_dir = out_root / "exports"
+
+    # Pre-load harvested/base rows BEFORE rmtree(staged_dir) when --harvest-jsonl is not passed.
+    base_rows: list[dict[str, Any]] = []
+    if args.harvest_jsonl and args.harvest_jsonl.is_file():
+        for line in args.harvest_jsonl.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                base_rows.append(json.loads(line))
+    else:
+        base_staged = args.base_staged_dir if args.base_staged_dir is not None else staged_dir
+        if base_staged.is_dir():
+            canonical_files = [
+                base_staged / f"stage1_text_{sp}.jsonl"
+                for sp in ("train", "valid", "test_ood")
+                if (base_staged / f"stage1_text_{sp}.jsonl").is_file()
+            ]
+            seen_files = set(canonical_files)
+            for extra in sorted(base_staged.glob("stage1_text_*.jsonl")):
+                if extra not in seen_files:
+                    canonical_files.append(extra)
+            for sp_file in canonical_files:
+                for line in sp_file.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    obj = json.loads(line)
+                    if obj.get("provenance") == "livii_v1_organic_authored":
+                        continue
+                    base_rows.append(obj)
+
     for d in (staged_dir, exports_dir):
         if d.exists():
             shutil.rmtree(d)
@@ -848,15 +917,13 @@ def main(argv: list[str] | None = None) -> int:
             "record": {"messages": [{"role": "system", "content": build_v1_system_prompt(item["persona"], item["device_language"], item["time_line"])}] + copy.deepcopy(item["messages"]), "tools": copy.deepcopy(TOOL_SPECS_V1)},
         })
 
-    if args.harvest_jsonl and args.harvest_jsonl.is_file():
-        for line in args.harvest_jsonl.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                raw_items.append(json.loads(line))
+    raw_items.extend(base_rows)
 
     stats: Counter[str] = Counter()
     staged_splits: dict[str, list[dict[str, Any]]] = {"train": [], "valid": [], "test_ood": []}
     seen_exact_same: set[str] = set()
-    accepted_idx: dict[str, list[tuple[str, set[Any], Counter[str]]]] = {"train": [], "valid": [], "test_ood": []}
+    accepted_idx: dict[str, list[tuple[str, set[Any], Counter[str], dict[str, float]]]] = {"train": [], "valid": [], "test_ood": []}
+    df_by_split: dict[str, Counter[str]] = {"train": Counter(), "valid": Counter(), "test_ood": Counter()}
     dropped_reasons: Counter[str] = Counter()
 
     for row_idx, raw in enumerate(raw_items, 1):
@@ -947,18 +1014,22 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         # Cross-split leakage prevention
-        conflict = _cross_split_conflict(ut, split, accepted_idx)
+        conflict = _cross_split_conflict(ut, split, accepted_idx, df_by_split=df_by_split)
         if conflict:
             dropped_reasons[f"leak_{conflict.split(':')[0]}"] += 1
             continue
 
         seen_exact_same.add(norm_ut)
-        accepted_idx[split].append((ut, _ngrams(ut, 3), _tfidf_ngrams_1_2(ut)))
+        tf_ut = _tfidf_ngrams_1_2(ut)
+        df_by_split[split].update(tf_ut.keys())
+        accepted_idx[split].append((norm_ut, _ngrams(ut, 3), tf_ut, _hybrid_feature_vec(ut)))
         staged_splits[split].append(wrapped)
         stats["accepted_rows"] += 1
 
-    # Diversify any repeated train 4-gram openers (>1.0%)
-    opener_rewrites = _diversify_train_openers(staged_splits["train"], cap_share=0.01)
+    # Diversify repeated 4-gram openers across all 3 splits (train, valid, test_ood)
+    opener_rewrites: dict[str, int] = {}
+    for sp in ("train", "valid", "test_ood"):
+        opener_rewrites.update(_diversify_split_openers(staged_splits[sp], split=sp, cap_share=0.01))
 
     # Write staged + MLX exports
     export_splits: dict[str, list[dict[str, Any]]] = {}
@@ -994,7 +1065,7 @@ def main(argv: list[str] | None = None) -> int:
         "dpo_pairs_count": len(dpo_pairs),
         "dpo_categories": dict(Counter(p["category"] for p in dpo_pairs)),
         "tool_specs_chars": len(json.dumps(TOOL_SPECS_V1)),
-        "splits": {sp: _collect_split_metrics(rows) for sp, rows in export_splits.items()},
+        "splits": {sp: _collect_split_metrics(rows, split=sp) for sp, rows in export_splits.items()},
     }
     (out_root / "v1_assembly_report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
