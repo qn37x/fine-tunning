@@ -15,7 +15,7 @@ on:
       version_tag:
         description: "Dataset/model version tag"
         required: true
-        default: "v4"
+        default: "v1"
         type: string
       q_group_size:
         description: "MLX 4-bit quantization group size (64 default; 32 for tighter precision)"
@@ -28,7 +28,7 @@ on:
       eval_dataset:
         description: "OOD JSONL dataset for greedy 4-bit MLX vs BF16 parity gate"
         required: true
-        default: "generated/v4_1/exports/stage1_text_test_ood_mlx.jsonl"
+        default: "generated/v1/exports/stage1_text_test_ood_mlx.jsonl"
         type: string
       bf16_benchmark_json:
         description: "Optional JSON with BF16 baseline metrics (schema_pct, first_tool_pct, nested_json_pct); auto-loads bf16_benchmark_ood.json from merged HF repo if empty"
@@ -46,16 +46,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  convert-mlx:
+  convert-g64:
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        size: ${{ fromJSON(inputs.model_size == 'both' && '["2b", "4b"]' || format('["{0}"]', inputs.model_size)) }}
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_OWNER: qn37x
+      SIZE: ${{ matrix.size }}
       VERSION_TAG: ${{ inputs.version_tag }}
       Q_GROUP_SIZE: ${{ inputs.q_group_size }}
       EVAL_DATASET: ${{ inputs.eval_dataset }}
       BF16_BENCHMARK_JSON: ${{ inputs.bf16_benchmark_json }}
+      SRC_REPO: qn37x/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-merged
+      DST_REPO: qn37x/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-mlx-4bit
+      OUT_DIR: dist_mlx/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-mlx-4bit
+      LOCAL_SRC: src_hf/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-merged
+      REPORT_PATH: parity_reports/mlx_4bit_parity_${{ matrix.size }}_${{ inputs.version_tag }}_g${{ inputs.q_group_size }}.json
+      PREDS_PATH: parity_reports/mlx_4bit_preds_${{ matrix.size }}_${{ inputs.version_tag }}_g${{ inputs.q_group_size }}.jsonl
+      BF16_PREDS_PATH: parity_reports/bf16_predictions_${{ matrix.size }}_${{ inputs.version_tag }}.jsonl
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -77,51 +89,65 @@ jobs:
             exit 1
           fi
 
-      - name: Convert merged model(s) to 4-bit MLX, run OOD parity gate, and upload
+      - name: Download merged HF checkpoint and optional bf16_predictions.jsonl
         run: |
           set -euo pipefail
           export HF_HUB_ENABLE_HF_TRANSFER=1
-
-          if [ "${{ inputs.model_size }}" = "both" ]; then
-            SIZES="2b 4b"
-          else
-            SIZES="${{ inputs.model_size }}"
-          fi
-
           mkdir -p dist_mlx parity_reports
 
-          for SIZE in ${SIZES}; do
-            SRC_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-merged"
-            DST_REPO="${HF_OWNER}/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
-            OUT_DIR="dist_mlx/livii-qwen35-${SIZE}-${VERSION_TAG}-mlx-4bit"
-            REPORT_PATH="parity_reports/mlx_4bit_parity_${SIZE}_${VERSION_TAG}_g${Q_GROUP_SIZE}.json"
-
-            LOCAL_SRC="src_hf/livii-qwen35-${SIZE}-${VERSION_TAG}-merged"
-            echo "=== Downloading ${SRC_REPO} -> ${LOCAL_SRC} (ensuring README.md exists for mlx_vlm) ==="
-            rm -rf "${LOCAL_SRC}"
-            python3 - << PY
+          echo "=== Downloading ${SRC_REPO} -> ${LOCAL_SRC} (ensuring README.md exists for mlx_vlm) ==="
+          rm -rf "${LOCAL_SRC}"
+          python3 - << 'PY'
           import os
+          import shutil
           from pathlib import Path
-          from huggingface_hub import snapshot_download
+          from huggingface_hub import hf_hub_download, snapshot_download
 
-          local_dir = Path("${LOCAL_SRC}")
+          src_repo = os.environ["SRC_REPO"]
+          size = os.environ["SIZE"]
+          version_tag = os.environ["VERSION_TAG"]
+          local_dir = Path(os.environ["LOCAL_SRC"])
+          hf_token = os.environ["HF_TOKEN"]
+
           snapshot_download(
-              repo_id="${SRC_REPO}",
+              repo_id=src_repo,
               local_dir=str(local_dir),
-              token=os.environ["HF_TOKEN"],
+              token=hf_token,
           )
           readme = local_dir / "README.md"
           if not readme.exists():
               readme.write_text(
-                  f"# Livii Qwen3.5 {('${SIZE}').upper()} ({'${VERSION_TAG}'})\\n\\n"
-                  "Merged BF16 checkpoint for 4-bit MLX conversion.\\n",
+                  f"# Livii Qwen3.5 {size.upper()} ({version_tag})\n\n"
+                  "Merged BF16 checkpoint for 4-bit MLX conversion.\n",
                   encoding="utf-8",
               )
+
+          preds_dst = Path(os.environ["BF16_PREDS_PATH"])
+          preds_dst.parent.mkdir(parents=True, exist_ok=True)
+          preds_src = local_dir / "bf16_predictions.jsonl"
+          if preds_src.is_file():
+              shutil.copy2(preds_src, preds_dst)
+              print(f"=== Found bf16_predictions.jsonl in snapshot -> {preds_dst} ===")
+          else:
+              try:
+                  dl_preds = hf_hub_download(
+                      repo_id=src_repo,
+                      filename="bf16_predictions.jsonl",
+                      token=hf_token,
+                  )
+                  shutil.copy2(dl_preds, preds_dst)
+                  print(f"=== Downloaded bf16_predictions.jsonl -> {preds_dst} ===")
+              except Exception as exc:
+                  print(f"=== bf16_predictions.jsonl not present in {src_repo} ({exc}); flip diffs disabled ===")
           PY
 
-            echo "=== Converting ${LOCAL_SRC} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}, CPU device to avoid macOS Metal watchdog timeout) ==="
-            rm -rf "${OUT_DIR}"
-            python3 - << PY
+      - name: Convert merged model to 4-bit MLX (CPU device)
+        run: |
+          set -euo pipefail
+          echo "=== Converting ${LOCAL_SRC} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}, CPU device to avoid macOS Metal watchdog timeout) ==="
+          rm -rf "${OUT_DIR}"
+          python3 - << 'PY'
+          import os
           import runpy
           import sys
           import mlx.core as mx
@@ -132,36 +158,70 @@ jobs:
           sys.argv = [
               "mlx_vlm",
               "convert",
-              "--hf-path", "${LOCAL_SRC}",
-              "--mlx-path", "${OUT_DIR}",
+              "--hf-path", os.environ["LOCAL_SRC"],
+              "--mlx-path", os.environ["OUT_DIR"],
               "-q",
               "--q-bits", "4",
-              "--q-group-size", "${Q_GROUP_SIZE}",
+              "--q-group-size", os.environ["Q_GROUP_SIZE"],
           ]
           runpy.run_module("mlx_vlm", run_name="__main__")
           PY
-            rm -rf "${LOCAL_SRC}"
+          rm -rf "${LOCAL_SRC}"
 
-            echo "=== Running greedy 4-bit MLX OOD parity gate on ${EVAL_DATASET} ==="
-            python3 scripts/eval_mlx_4bit_parity.py \
-              --mlx-model-path "${OUT_DIR}" \
-              --eval-jsonl "${EVAL_DATASET}" \
-              --model-size "${SIZE}" \
-              --bf16-baseline-json "${BF16_BENCHMARK_JSON}" \
-              --hf-baseline-repo "${SRC_REPO}" \
-              --max-drop-schema-pp 1.5 \
-              --max-drop-first-tool-pp 2.0 \
-              --max-drop-nested-json-pp 2.5 \
-              --report-out "${REPORT_PATH}"
+      - name: Run greedy 4-bit MLX OOD parity gate
+        id: parity_gate
+        run: |
+          set -euo pipefail
+          echo "=== Running greedy 4-bit MLX OOD parity gate on ${EVAL_DATASET} (size=${SIZE}, q_group_size=${Q_GROUP_SIZE}) ==="
+          PARITY_ARGS=(
+            --mlx-model-path "${OUT_DIR}"
+            --eval-jsonl "${EVAL_DATASET}"
+            --model-size "${SIZE}"
+            --bf16-baseline-json "${BF16_BENCHMARK_JSON}"
+            --hf-baseline-repo "${SRC_REPO}"
+            --max-drop-schema-pp 1.5
+            --max-drop-first-tool-pp 2.0
+            --max-drop-nested-json-pp 2.5
+            --min-nested-json-pct 95.0
+            --max-no-tool-fp-pct 3.0
+            --save-predictions "${PREDS_PATH}"
+            --report-out "${REPORT_PATH}"
+          )
+          if [ -f "${BF16_PREDS_PATH}" ]; then
+            echo "=== Passing --bf16-predictions ${BF16_PREDS_PATH} for per-row flip diffs ==="
+            PARITY_ARGS+=(--bf16-predictions "${BF16_PREDS_PATH}")
+          fi
+          python3 scripts/eval_mlx_4bit_parity.py "${PARITY_ARGS[@]}"
 
-            cp "${REPORT_PATH}" "${OUT_DIR}/mlx_4bit_parity_report.json"
+      - name: Mark failed parity size for g32 fallback
+        if: always() && steps.parity_gate.outcome == 'failure'
+        run: |
+          mkdir -p parity_failed_markers
+          echo "${SIZE}" > "parity_failed_markers/${SIZE}.txt"
 
-            python3 - << PY
-          import hashlib, json
+      - name: Upload failed parity marker
+        if: always() && steps.parity_gate.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-failed-${{ matrix.size }}
+          path: parity_failed_markers/${{ matrix.size }}.txt
+          if-no-files-found: ignore
+
+      - name: Write SHA-256 manifest and upload 4-bit MLX package to Hugging Face (fail-closed)
+        run: |
+          set -euo pipefail
+          export HF_HUB_ENABLE_HF_TRANSFER=1
+          cp "${REPORT_PATH}" "${OUT_DIR}/mlx_4bit_parity_report.json"
+
+          echo "=== Writing SHA-256 manifest for ${OUT_DIR} ==="
+          python3 - << 'PY'
+          import hashlib
+          import json
+          import os
           from datetime import datetime, timezone
           from pathlib import Path
 
-          out_dir = Path("${OUT_DIR}")
+          out_dir = Path(os.environ["OUT_DIR"])
           files = []
           sums_lines = []
           for p in sorted(out_dir.rglob("*")):
@@ -176,44 +236,59 @@ jobs:
                   sums_lines.append(f"{digest}  {rel}")
 
           manifest = {
-              "model_id": "${DST_REPO}",
-              "source_merged_repo": "${SRC_REPO}",
-              "quantization": {"format": "mlx", "bits": 4, "group_size": int("${Q_GROUP_SIZE}")},
+              "model_id": os.environ["DST_REPO"],
+              "source_merged_repo": os.environ["SRC_REPO"],
+              "quantization": {
+                  "format": "mlx",
+                  "bits": 4,
+                  "group_size": int(os.environ["Q_GROUP_SIZE"]),
+              },
               "generated_at_utc": datetime.now(timezone.utc).isoformat(),
               "total_bytes": sum(f["bytes"] for f in files),
               "files": files,
           }
-          (out_dir / "manifest_sha256.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          (out_dir / "SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+          (out_dir / "manifest_sha256.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          (out_dir / "SHA256SUMS.txt").write_text(
+              "\n".join(sums_lines) + "\n", encoding="utf-8"
+          )
           print(f"Manifest written: {len(files)} files, {manifest['total_bytes'] / (1024**2):.1f} MB")
           PY
 
-            python3 - << PY
+          echo "=== Uploading ${OUT_DIR} -> ${DST_REPO} ==="
+          python3 - << 'PY'
           import os
           from huggingface_hub import HfApi
 
+          dst_repo = os.environ["DST_REPO"]
+          q_group_size = os.environ["Q_GROUP_SIZE"]
+          version_tag = os.environ["VERSION_TAG"]
           api = HfApi(token=os.environ["HF_TOKEN"])
-          api.create_repo(repo_id="${DST_REPO}", private=True, exist_ok=True)
+          api.create_repo(repo_id=dst_repo, private=True, exist_ok=True)
           api.upload_folder(
-              folder_path="${OUT_DIR}",
-              repo_id="${DST_REPO}",
+              folder_path=os.environ["OUT_DIR"],
+              repo_id=dst_repo,
               repo_type="model",
-              commit_message="Upload 4-bit MLX package (g${Q_GROUP_SIZE}) + parity report + SHA-256 manifest (${VERSION_TAG})",
+              commit_message=(
+                  f"Upload 4-bit MLX package (g{q_group_size}) + parity report + SHA-256 manifest ({version_tag})"
+              ),
           )
-          print("Uploaded to Hugging Face:", "${DST_REPO}")
+          print("Uploaded to Hugging Face:", dst_repo)
           PY
-          done
 
       - name: Upload MLX 4-bit parity reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mlx-4bit-parity-reports-${{ inputs.version_tag }}-g${{ inputs.q_group_size }}
-          path: parity_reports/*.json
+          name: mlx-4bit-parity-reports-${{ matrix.size }}-${{ inputs.version_tag }}-g${{ inputs.q_group_size }}
+          path: |
+            parity_reports/*.json
+            parity_reports/*.jsonl
           if-no-files-found: ignore
 
-      - name: Upload 4-bit MLX bundles to Cloudflare R2 (optional)
-        if: ${{ inputs.upload_r2 }}
+      - name: Upload 4-bit MLX bundle to Cloudflare R2 (optional)
+        if: success() && inputs.upload_r2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -222,9 +297,281 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install awscli
-          for DIR in dist_mlx/livii-qwen35-*-mlx-4bit; do
-            NAME=$(basename "${DIR}")
-            aws s3 sync "${DIR}" "s3://${R2_BUCKET}/models/${NAME}" \
-              --endpoint-url "${R2_ENDPOINT_URL}" \
-              --delete
-          done
+          NAME=$(basename "${OUT_DIR}")
+          aws s3 sync "${OUT_DIR}" "s3://${R2_BUCKET}/models/${NAME}" \
+            --endpoint-url "${R2_ENDPOINT_URL}" \
+            --delete
+
+  collect-failed:
+    needs: convert-g64
+    if: always() && inputs.q_group_size == '64'
+    runs-on: ubuntu-latest
+    outputs:
+      failed_sizes: ${{ steps.collect.outputs.failed_sizes }}
+    steps:
+      - name: Download failed parity markers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parity-failed-*
+          path: parity_failed_markers
+          merge-multiple: true
+        continue-on-error: true
+
+      - name: Build failed_sizes JSON array
+        id: collect
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("parity_failed_markers")
+          sizes = sorted({p.read_text(encoding="utf-8").strip() for p in root.glob("*.txt") if p.read_text(encoding="utf-8").strip()}) if root.is_dir() else []
+          out = json.dumps(sizes)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"failed_sizes={out}\n")
+          print(f"Collected failed_sizes={out}")
+          PY
+
+  fallback-g32:
+    needs: [convert-g64, collect-failed]
+    if: always() && inputs.q_group_size == '64' && needs.collect-failed.outputs.failed_sizes != '[]' && needs.collect-failed.outputs.failed_sizes != ''
+    runs-on: macos-15
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        size: ${{ fromJSON(needs.collect-failed.outputs.failed_sizes) }}
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_OWNER: qn37x
+      SIZE: ${{ matrix.size }}
+      VERSION_TAG: ${{ inputs.version_tag }}
+      Q_GROUP_SIZE: "32"
+      EVAL_DATASET: ${{ inputs.eval_dataset }}
+      BF16_BENCHMARK_JSON: ${{ inputs.bf16_benchmark_json }}
+      SRC_REPO: qn37x/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-merged
+      DST_REPO: qn37x/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-mlx-4bit
+      OUT_DIR: dist_mlx/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-mlx-4bit
+      LOCAL_SRC: src_hf/livii-qwen35-${{ matrix.size }}-${{ inputs.version_tag }}-merged
+      REPORT_PATH: parity_reports/mlx_4bit_parity_${{ matrix.size }}_${{ inputs.version_tag }}_g32.json
+      PREDS_PATH: parity_reports/mlx_4bit_preds_${{ matrix.size }}_${{ inputs.version_tag }}_g32.jsonl
+      BF16_PREDS_PATH: parity_reports/bf16_predictions_${{ matrix.size }}_${{ inputs.version_tag }}.jsonl
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install MLX & Hugging Face tooling
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install mlx mlx-vlm huggingface_hub hf_transfer
+
+      - name: Validate HF_TOKEN
+        run: |
+          if [ -z "${HF_TOKEN}" ]; then
+            echo "ERROR: HF_TOKEN secret is not configured." >&2
+            exit 1
+          fi
+
+      - name: Download merged HF checkpoint and optional bf16_predictions.jsonl
+        run: |
+          set -euo pipefail
+          export HF_HUB_ENABLE_HF_TRANSFER=1
+          mkdir -p dist_mlx parity_reports
+
+          echo "=== Downloading ${SRC_REPO} -> ${LOCAL_SRC} (ensuring README.md exists for mlx_vlm) ==="
+          rm -rf "${LOCAL_SRC}"
+          python3 - << 'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download, snapshot_download
+
+          src_repo = os.environ["SRC_REPO"]
+          size = os.environ["SIZE"]
+          version_tag = os.environ["VERSION_TAG"]
+          local_dir = Path(os.environ["LOCAL_SRC"])
+          hf_token = os.environ["HF_TOKEN"]
+
+          snapshot_download(
+              repo_id=src_repo,
+              local_dir=str(local_dir),
+              token=hf_token,
+          )
+          readme = local_dir / "README.md"
+          if not readme.exists():
+              readme.write_text(
+                  f"# Livii Qwen3.5 {size.upper()} ({version_tag})\n\n"
+                  "Merged BF16 checkpoint for 4-bit MLX conversion.\n",
+                  encoding="utf-8",
+              )
+
+          preds_dst = Path(os.environ["BF16_PREDS_PATH"])
+          preds_dst.parent.mkdir(parents=True, exist_ok=True)
+          preds_src = local_dir / "bf16_predictions.jsonl"
+          if preds_src.is_file():
+              shutil.copy2(preds_src, preds_dst)
+              print(f"=== Found bf16_predictions.jsonl in snapshot -> {preds_dst} ===")
+          else:
+              try:
+                  dl_preds = hf_hub_download(
+                      repo_id=src_repo,
+                      filename="bf16_predictions.jsonl",
+                      token=hf_token,
+                  )
+                  shutil.copy2(dl_preds, preds_dst)
+                  print(f"=== Downloaded bf16_predictions.jsonl -> {preds_dst} ===")
+              except Exception as exc:
+                  print(f"=== bf16_predictions.jsonl not present in {src_repo} ({exc}); flip diffs disabled ===")
+          PY
+
+      - name: Convert merged model to 4-bit MLX (g32 fallback, CPU device)
+        run: |
+          set -euo pipefail
+          echo "=== Converting ${LOCAL_SRC} -> ${OUT_DIR} (4-bit MLX VLM, q_group_size=${Q_GROUP_SIZE}, CPU device to avoid macOS Metal watchdog timeout) ==="
+          rm -rf "${OUT_DIR}"
+          python3 - << 'PY'
+          import os
+          import runpy
+          import sys
+          import mlx.core as mx
+
+          # Force CPU during bulk quantization/save_safetensors to prevent
+          # kIOGPUCommandBufferCallbackErrorTimeout on virtualized macos-15 GPUs.
+          mx.set_default_device(mx.cpu)
+          sys.argv = [
+              "mlx_vlm",
+              "convert",
+              "--hf-path", os.environ["LOCAL_SRC"],
+              "--mlx-path", os.environ["OUT_DIR"],
+              "-q",
+              "--q-bits", "4",
+              "--q-group-size", os.environ["Q_GROUP_SIZE"],
+          ]
+          runpy.run_module("mlx_vlm", run_name="__main__")
+          PY
+          rm -rf "${LOCAL_SRC}"
+
+      - name: Run greedy 4-bit MLX OOD parity gate (g32 fallback)
+        run: |
+          set -euo pipefail
+          echo "=== Running greedy 4-bit MLX OOD parity gate on ${EVAL_DATASET} (size=${SIZE}, q_group_size=${Q_GROUP_SIZE}) ==="
+          PARITY_ARGS=(
+            --mlx-model-path "${OUT_DIR}"
+            --eval-jsonl "${EVAL_DATASET}"
+            --model-size "${SIZE}"
+            --bf16-baseline-json "${BF16_BENCHMARK_JSON}"
+            --hf-baseline-repo "${SRC_REPO}"
+            --max-drop-schema-pp 1.5
+            --max-drop-first-tool-pp 2.0
+            --max-drop-nested-json-pp 2.5
+            --min-nested-json-pct 95.0
+            --max-no-tool-fp-pct 3.0
+            --save-predictions "${PREDS_PATH}"
+            --report-out "${REPORT_PATH}"
+          )
+          if [ -f "${BF16_PREDS_PATH}" ]; then
+            echo "=== Passing --bf16-predictions ${BF16_PREDS_PATH} for per-row flip diffs ==="
+            PARITY_ARGS+=(--bf16-predictions "${BF16_PREDS_PATH}")
+          fi
+          python3 scripts/eval_mlx_4bit_parity.py "${PARITY_ARGS[@]}"
+
+      - name: Write SHA-256 manifest and upload 4-bit MLX package to Hugging Face (fail-closed)
+        run: |
+          set -euo pipefail
+          export HF_HUB_ENABLE_HF_TRANSFER=1
+          cp "${REPORT_PATH}" "${OUT_DIR}/mlx_4bit_parity_report.json"
+
+          echo "=== Writing SHA-256 manifest for ${OUT_DIR} ==="
+          python3 - << 'PY'
+          import hashlib
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          out_dir = Path(os.environ["OUT_DIR"])
+          files = []
+          sums_lines = []
+          for p in sorted(out_dir.rglob("*")):
+              if p.is_file() and p.name not in ("manifest_sha256.json", "SHA256SUMS.txt"):
+                  h = hashlib.sha256()
+                  with p.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  digest = h.hexdigest()
+                  rel = p.relative_to(out_dir).as_posix()
+                  files.append({"path": rel, "bytes": p.stat().st_size, "sha256": digest})
+                  sums_lines.append(f"{digest}  {rel}")
+
+          manifest = {
+              "model_id": os.environ["DST_REPO"],
+              "source_merged_repo": os.environ["SRC_REPO"],
+              "quantization": {
+                  "format": "mlx",
+                  "bits": 4,
+                  "group_size": int(os.environ["Q_GROUP_SIZE"]),
+              },
+              "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+              "total_bytes": sum(f["bytes"] for f in files),
+              "files": files,
+          }
+          (out_dir / "manifest_sha256.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          (out_dir / "SHA256SUMS.txt").write_text(
+              "\n".join(sums_lines) + "\n", encoding="utf-8"
+          )
+          print(f"Manifest written: {len(files)} files, {manifest['total_bytes'] / (1024**2):.1f} MB")
+          PY
+
+          echo "=== Uploading ${OUT_DIR} -> ${DST_REPO} ==="
+          python3 - << 'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          dst_repo = os.environ["DST_REPO"]
+          q_group_size = os.environ["Q_GROUP_SIZE"]
+          version_tag = os.environ["VERSION_TAG"]
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.create_repo(repo_id=dst_repo, private=True, exist_ok=True)
+          api.upload_folder(
+              folder_path=os.environ["OUT_DIR"],
+              repo_id=dst_repo,
+              repo_type="model",
+              commit_message=(
+                  f"Upload 4-bit MLX package (g{q_group_size}) + parity report + SHA-256 manifest ({version_tag})"
+              ),
+          )
+          print("Uploaded to Hugging Face:", dst_repo)
+          PY
+
+      - name: Upload MLX 4-bit parity reports (g32 fallback)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlx-4bit-parity-reports-${{ matrix.size }}-${{ inputs.version_tag }}-g32
+          path: |
+            parity_reports/*.json
+            parity_reports/*.jsonl
+          if-no-files-found: ignore
+
+      - name: Upload 4-bit MLX bundle to Cloudflare R2 (optional)
+        if: success() && inputs.upload_r2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install awscli
+          NAME=$(basename "${OUT_DIR}")
+          aws s3 sync "${OUT_DIR}" "s3://${R2_BUCKET}/models/${NAME}" \
+            --endpoint-url "${R2_ENDPOINT_URL}" \
+            --delete

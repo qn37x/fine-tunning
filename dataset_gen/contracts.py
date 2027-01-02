@@ -299,6 +299,20 @@ WORKSPACE_OPS: dict[str, dict[str, frozenset[str]]] = {
 
 CALENDAR_PROVIDERS: tuple[str, ...] = ("apple", "google", "all")
 
+CANONICAL_READ_ORDER: tuple[str, ...] = (
+    "get_workspace_snapshot",
+    "list_today_tasks",
+    "list_calendar_events",
+    "get_weather",
+)
+CANONICAL_READ_RANK: dict[str, int] = {
+    name: idx for idx, name in enumerate(CANONICAL_READ_ORDER)
+}
+READ_ORDER_RULE: str = (
+    "READ ORDER: Whenever multiple read tools are needed in one turn, call them strictly "
+    "in this order: `get_workspace_snapshot` -> `list_today_tasks` -> `list_calendar_events` -> `get_weather`."
+)
+
 CALENDAR_OPS: dict[str, dict[str, frozenset[str]]] = {
     "create_event": _op_spec(
         required=("op", "title", "startISO", "endISO"),
@@ -350,11 +364,12 @@ _V2_PROMPT_TEMPLATES: dict[str, str] = {
         "long lists, or LaTeX. Only include tasks explicitly requested or strictly necessary for the user's goal; "
         "present optional ideas as suggestions without creating them. If a tool returns an error or empty result, "
         "report it honestly and never claim an action succeeded when it did not.\n"
+        f"{READ_ORDER_RULE}\n"
         "SCHEDULING RULE: Before scheduling a fixed time, call BOTH `list_today_tasks` and `list_calendar_events` "
-        "to avoid overlaps across tasks, Apple Calendar, and Google Calendar. Call `get_weather` only when outdoor "
-        "plans, commute, travel, or weather conditions matter. If no open slot fits, do not force an overlapping "
-        "task or event—explain the conflict and propose an alternative. For larger tasks, break them into 3 to 6 "
-        "actionable subtasks via `subtasks` or `add_subtasks_to_task`.\n"
+        "(in that exact order) to avoid overlaps across tasks, Apple Calendar, and Google Calendar. Call `get_weather` "
+        "only when outdoor plans, commute, travel, or weather conditions matter, after agenda reads. If no open slot "
+        "fits, do not force an overlapping task or event—explain the conflict and propose an alternative. For larger "
+        "tasks, break them into 3 to 6 actionable subtasks via `subtasks` or `add_subtasks_to_task`.\n"
         "CALENDAR RULE: Use `propose_calendar_changes` to create, update, delete, or link tasks to Apple/Google "
         "calendar events for 1-tap confirmation. If the user doesn't specify a calendar, omit `calendarRef` so the "
         "primary writable calendar is used and mention it in your summary.\n"
@@ -371,6 +386,7 @@ _V2_PROMPT_TEMPLATES: dict[str, str] = {
         "LANGUAGE RULE: Every field—`planTitle`, every task `title`, every item in `subtasks`, and your final "
         "reply—MUST be in the EXACT language the user wrote or spoke in. If no language is clear, use the device "
         "language ({device_language}).\n"
+        f"{READ_ORDER_RULE}\n"
         "1. Inventory ONLY the deliverables, ideas, and actions the user requested or strictly needed for their "
         "goal. Never add unrelated personal errands or unauthorized tasks.\n"
         "2. NEVER collapse a multi-part strategy into a single generic task or write a long Markdown essay in chat.\n"
@@ -388,6 +404,7 @@ _V2_PROMPT_TEMPLATES: dict[str, str] = {
         "Naturally acknowledge how the person feels in the first sentence, with genuine warmth and no therapy clichés.\n"
         "Respond in 1 to 3 brief plain-text sentences ready for speech, with no lists, no Markdown, and no emojis, "
         "in the exact language the user spoke (defaulting to the device language, {device_language}, if unclear).\n"
+        f"{READ_ORDER_RULE}\n"
         "Only call tools (`get_workspace_snapshot`, `propose_workspace_changes`, `list_today_tasks`, "
         "`list_calendar_events`, `propose_calendar_changes`, `get_weather`, "
         "`create_task`, `add_subtasks_to_task`, `create_action_plan`) when there is clear actionable intent; "
@@ -635,7 +652,7 @@ GAP_SCENARIOS: dict[str, dict[str, Any]] = {
     "weather_aware_planning": {
         "description": "WeatherKit-informed scheduling for outdoor plans, commute, or travel.",
         "persona": "companion",
-        "recommended_tool_sequence": ("get_weather", "list_calendar_events", "propose_calendar_changes"),
+        "recommended_tool_sequence": ("list_calendar_events", "get_weather", "propose_calendar_changes"),
         "target_gap_notes": (
             "Call get_weather only when weather/outdoors/commute matters, handling current, hourly/daily forecast, "
             "and severe weather alerts."
